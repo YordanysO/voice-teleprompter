@@ -337,6 +337,18 @@
     .led-display svg{height:22px}
     #bar button.led-display{padding:4px 8px}
   }
+  #bar .bar-group:first-child, #settingsBtn {flex:none}
+  #bar .led-display {flex-shrink:1;min-width:0}
+  #bar .led-display svg {max-width:100%}
+  @media (max-width:600px) {
+    #bar .led-display:not([hidden]) ~ #prog {display:none}
+    #bar #mic-label {display:none}
+  }
+  @media (max-width:380px) {
+    #bar {gap:4px;padding-inline:calc(5px + var(--sal)) calc(5px + var(--sar))}
+    #bar .bar-group {gap:4px}
+    #bar .led-display {padding-inline:4px}
+  }
   .start-modal-bg{
     position:fixed;inset:0;background:rgba(0,0,0,.5);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
     z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;
@@ -957,7 +969,8 @@
 
   let prefs = { ...defaultPrefs, ...loadJSON(KEY_PREFS, {}) };
   let library = loadJSON(KEY_LIB, []);
-  let activeId = localStorage.getItem(KEY_ACTIVE) || null;
+  let activeId = null;
+  try { activeId = localStorage.getItem(KEY_ACTIVE); } catch {}
 
   let words = [];
   let spans = [];
@@ -1216,50 +1229,61 @@
   function getActiveScript() {
     return library.find(s => s.id === activeId) || null;
   }
+  function selectScript(id) {
+    activeId = id;
+    try {
+      if (id) localStorage.setItem(KEY_ACTIVE, id);
+      else localStorage.removeItem(KEY_ACTIVE);
+    } catch {} // Remembering the selection is optional.
+  }
+
+  function commitLibrary(next) {
+    if (!saveJSON(KEY_LIB, next)) {
+      setSetupMsg('Could not save changes. Check device storage or use Share to export.', true);
+      return false;
+    }
+    library = next;
+    return true;
+  }
+
   function saveToLibrary(title, text, wordPos = 0, existingId = null) {
     const cleanText = (text || '').trim();
     if (!cleanText) return null;
-    const cleanTitle = (title || '').trim() || deriveTitle(cleanText);
-    const now = Date.now();
-    let item = existingId ? library.find(s => s.id === existingId) : null;
-    if (item) {
-      item.title = cleanTitle;
-      item.text = cleanText;
-      item.wordCount = countWords(cleanText);
-      item.pos = Math.min(wordPos, Math.max(0, item.wordCount));
-      item.updatedAt = now;
-    } else {
-      item = {
-        id: genId(),
-        title: cleanTitle,
-        text: cleanText,
-        wordCount: countWords(cleanText),
-        pos: wordPos,
-        updatedAt: now
-      };
-      library.unshift(item);
-    }
-    library.sort((a, b) => b.updatedAt - a.updatedAt);
-    activeId = item.id;
-    localStorage.setItem(KEY_ACTIVE, activeId);
-    if (!saveJSON(KEY_LIB, library)) {
-      setSetupMsg('Storage full — could not save script locally.', true);
-    }
+    const wordCount = countWords(cleanText);
+    const item = {
+      id: existingId || genId(),
+      title: (title || '').trim() || deriveTitle(cleanText),
+      text: cleanText, wordCount,
+      pos: Math.min(wordPos, wordCount),
+      updatedAt: Date.now()
+    };
+    if (!commitLibrary([item, ...library.filter(s => s.id !== item.id)])) return null;
+    selectScript(item.id);
     renderLibrary();
     return item;
+  }
+
+  function flushPosition() {
+    if (savePosTimer === null) return;
+    clearTimeout(savePosTimer);
+    savePosTimer = null;
+    const item = getActiveScript();
+    if (!item) return;
+    item.pos = pos;
+    item.wordCount = words.length;
+    item.updatedAt = Date.now();
+    if (!saveJSON(KEY_LIB, library)) {
+      setStatus('Could not save reading position.', 'err');
+      setSetupMsg('Reading position could not be saved. Check device storage.', true);
+    }
   }
 
   function scheduleSavePos() {
     if (!activeId) return;
     clearTimeout(savePosTimer);
-    savePosTimer = setTimeout(() => {
-      const item = getActiveScript();
-      if (!item) return;
-      item.pos = pos;
-      item.updatedAt = Date.now();
-      saveJSON(KEY_LIB, library);
-    }, 350);
+    savePosTimer = setTimeout(flushPosition, 350);
   }
+  window.addEventListener('pagehide', flushPosition);
 
   const SVG_DOC = '<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/></svg>';
   const SVG_EDIT = '<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -1321,8 +1345,7 @@
       edit.title = 'Load into editor';
       edit.innerHTML = SVG_EDIT;
       edit.onclick = () => {
-        activeId = item.id;
-        localStorage.setItem(KEY_ACTIVE, activeId);
+        selectScript(item.id);
         $('title').value = item.title;
         $('paste').value = item.text;
         updateLangBadge();
@@ -1343,13 +1366,16 @@
       del.innerHTML = SVG_TRASH;
       del.onclick = () => {
         if (!confirm(`Delete "${item.title}" from this device?`)) return;
-        library = library.filter(s => s.id !== item.id);
+        if (!commitLibrary(library.filter(s => s.id !== item.id))) return;
         if (activeId === item.id) {
-          activeId = library[0]?.id || null;
-          if (activeId) localStorage.setItem(KEY_ACTIVE, activeId);
-          else localStorage.removeItem(KEY_ACTIVE);
+          selectScript(null);
+          if ($('paste').value.trim() === item.text && $('title').value.trim() === item.title) {
+            $('title').value = '';
+            $('paste').value = '';
+            updateLangBadge();
+          }
         }
-        saveJSON(KEY_LIB, library);
+        setSetupMsg('');
         renderLibrary();
       };
 
@@ -1393,7 +1419,8 @@
       const cleanName = f.name.replace(/\.(txt|md|docx)$/i, '');
       $('title').value = cleanName;
       $('paste').value = text.trim();
-      activeId = null;
+      selectScript(null);
+      renderLibrary();
       updateLangBadge();
       const det = resolveLang(text);
       const langName = det.startsWith('es') ? 'Español' : det.startsWith('fr') ? 'Français' : det.startsWith('pt') ? 'Português' : 'English';
@@ -1576,14 +1603,13 @@
   let pendingItem = null;
 
   function launchScript(item, startAt) {
-    activeId = item.id;
-    localStorage.setItem(KEY_ACTIVE, activeId);
-    item.pos = startAt;
-    item.updatedAt = Date.now();
-    saveJSON(KEY_LIB, library);
+    selectScript(item.id);
+    setSetupMsg('');
+    manualScrollUntil = 0;
     $('title').value = item.title;
     $('paste').value = item.text;
     buildScript(item.text);
+    setPos(startAt, { scroll: false, force: true });
     $('setup').hidden = true;
     $('prompter').hidden = false;
     document.body.classList.add('in-prompter');
@@ -1591,7 +1617,8 @@
     $('startModal').hidden = true;
     applyPrefs();
     requestAnimationFrame(() => {
-      setPos(startAt, { scroll: true, smooth: false, force: true });
+      if ($('prompter').hidden || activeId !== item.id) return;
+      scrollToPos(pos, false);
       const activeLang = resolveLang(item.text);
       const langName = activeLang.startsWith('es') ? 'Español' : activeLang.startsWith('fr') ? 'Français' : activeLang.startsWith('pt') ? 'Português' : 'English';
       setStatus(startAt > 0 ? `Resumed · ${langName}` : `Ready · ${langName} · Tap word to jump`);
@@ -1627,6 +1654,8 @@
 
   function goToSetup() {
     stopAll();
+    pauseTimer();
+    flushPosition();
     closeSheet();
     $('prompter').hidden = true;
     $('setup').hidden = false;
@@ -1649,9 +1678,11 @@
     const len = words.length;
     for (let n = fromIdx; n < spoken.length; n++) {
       const w = spoken[n];
-      let d = 0;
-      while (d < 3 && p + d < len && !similar(words[p + d], w)) d++;
-      if (d < 3 && p + d < len) { p += d + 1; continue; }
+      // A repeated word can only consume an intentional consecutive repeat.
+      if (w === words[p]) { p++; continue; }
+      if (w === words[p - 1]) continue;
+      if (similar(words[p], w)) { p++; continue; }
+      if (words.slice(Math.max(0, p - 3), p).includes(w)) continue;
 
       // If lost, only jump forward on a 3-word phrase match nearby (never backward)
       if (n >= 2) {
@@ -1682,6 +1713,7 @@
     }
   }
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPosition();
     if (document.visibilityState === 'visible' && (listening || scrolling)) requestWakeLock();
   });
 
@@ -1693,6 +1725,7 @@
       return;
     }
     stopScroll();
+    if (rec) stopMic();
     clearTimeout(restartTimer);
     lastMode = 'mic';
 
@@ -1728,17 +1761,12 @@
         const prev = resultSeen.get(i) || [];
         // Only advance on newly spoken words (ignore interim rewrites of the same/shorter length)
         if (curr.length > prev.length) {
-          let lcp = 0;
-          const minLen = Math.min(prev.length, curr.length);
-          while (lcp < minLen && prev[lcp] === curr[lcp]) lcp++;
-          const startIdx = Math.max(prev.length, lcp);
-          if (startIdx < curr.length) {
-            newPos = advance(curr, startIdx, words, newPos);
-            changed = true;
-          }
+          const startIdx = prev.length;
+          newPos = advance(curr, startIdx, words, newPos);
+          changed = true;
         }
         if (res.isFinal) resultSeen.delete(i);
-        else resultSeen.set(i, curr);
+        else if (curr.length > prev.length) resultSeen.set(i, curr);
       }
 
       if (latestWords && latestWords.length) {
@@ -1801,7 +1829,8 @@
     listening = false;
     clearTimeout(restartTimer);
     if (rec) {
-      try { rec.onend = null; rec.stop(); } catch {}
+      rec.onstart = rec.onresult = rec.onerror = rec.onend = null;
+      try { rec.stop(); } catch {}
       rec = null;
     }
     $('mic').classList.remove('on');
@@ -1893,8 +1922,7 @@
   $('newBtn').onclick = () => {
     $('title').value = '';
     $('paste').value = '';
-    activeId = null;
-    localStorage.removeItem(KEY_ACTIVE);
+    selectScript(null);
     setSetupMsg('');
     updateLangBadge();
     renderLibrary();
