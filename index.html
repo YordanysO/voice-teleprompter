@@ -865,7 +865,7 @@
       <svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>
       </svg>
-      Settings <small style="font-size:12px;color:var(--muted)">v11</small>
+      Settings <small style="font-size:12px;color:var(--muted)">v12</small>
     </h3>
     <button id="closeSheet" class="sheet-close" aria-label="Close settings">
       <svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
@@ -999,22 +999,6 @@
 
   <div class="divider"></div>
 
-  <div class="sec-title" style="margin-top:0">Slides</div>
-  <label class="trow">
-    <span class="trow-text"><span class="trow-title">Slide cues</span></span>
-    <span class="switch"><input type="checkbox" id="optSlides"><span class="slider-sw"></span></span>
-  </label>
-  <div id="slideOpts" hidden>
-    <div class="sheet-note">Put [SLIDE] in your script for the next slide, [SLIDE 5] for slide 5, [ITEM 3 SLIDE 5] for a slide in another service item, or [BACK] for the previous slide. On the slides computer, open <strong id="slideURL"></strong> in Chrome and enter its code here.</div>
-    <div class="two-grid" style="margin-top:8px">
-      <input class="field" id="slideCode" aria-label="Slides computer code" placeholder="Code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
-      <button type="button" class="opt-btn" id="slideTest">Test next slide</button>
-    </div>
-    <div id="slideMsg" class="msg" role="status"></div>
-  </div>
-
-  <div class="divider"></div>
-
   <div class="ctrl">
     <label for="size">Font Size <strong id="sizeVal">40px</strong></label>
     <input id="size" type="range" min="20" max="96" value="40">
@@ -1134,8 +1118,6 @@
     showTimer: false,
     showPace: false,
     focus: false,
-    slideCues: false,
-    slideCode: '',
     timerMode: 'up',
     timerMinutes: 30,
     fgColor: MOODS.light.fg,
@@ -1374,9 +1356,6 @@
     $('focusHint').hidden = !prefs.focus;
     document.body.classList.toggle('focus', prefs.focus);
     updateFocus();
-    $('optSlides').checked = prefs.slideCues;
-    $('slideOpts').hidden = !prefs.slideCues;
-    $('slideCode').value = prefs.slideCode;
     $('optSmooth').checked = !!prefs.smoothAnimations;
     $('optHighlight').checked = !!prefs.highlightActive;
     $('optClock').checked = !!prefs.showClock;
@@ -2065,7 +2044,6 @@
   function buildScript(text) {
     currentText = text;
     chapters = [];
-    slideCues = [];
     const numbered = new Map();
     for (const m of text.matchAll(/^[ \t]*(?:chapter|cap[ií]tulo)[ \t]+(?:\d+|[ivxlcdm]+)\b[^\n]*/gim)) {
       numbered.set(m.index + m[0].length - m[0].trimStart().length, m[0].trim());
@@ -2104,9 +2082,6 @@
           stop.textContent = '🛑';
           parent.append(stop);
         }
-        // A cue before the first word fires as soon as that word is spoken.
-        const command = type === 'cue' && slideCommand(value);
-        if (command) slideCues.push({index:Math.max(1, words.length), offset:start, command});
         const el = document.createElement('span');
         el.className = type;
         el.dataset.offset = start;
@@ -2192,7 +2167,6 @@
     const prev = renderedPos;
     pos = clamped;
     if (!voice) resetMatch();
-    if (!voice && !pos) firedSlides.clear();
     syncLanguage();
 
     if (prev === -1 || force) {
@@ -2230,7 +2204,6 @@
     $('title').value = item.title;
     setEditor(item);
     buildScript(item.text);
-    firedSlides.clear();
     setPos(startAt, { scroll: false, force: true });
     $('setup').hidden = true;
     $('prompter').hidden = false;
@@ -2555,43 +2528,6 @@
     if (document.visibilityState === 'visible' && (listening || scrolling)) requestWakeLock();
   });
 
-  // Slide cues: slides.html on the slides computer turns each message into MIDI.
-  const RELAY = 'https://slide-relay.yordanyso.workers.dev'; // Same address as in slides.html.
-  let slideCues = [], slideErrorUntil = 0;
-  const firedSlides = new Set();
-  function slideCommand(cue) {
-    if (/^\[\s*back\s*\]$/i.test(cue)) return 'back';
-    const item = cue.match(/^\[\s*item[\s#]*(\d+)(?:\W+slide[\s#]*(\d+))?/i);
-    if (item) return 'item' + item[1] + (item[2] ? ' ' + item[2] : '');
-    const slide = cue.match(/^\[\s*slide(?:[\s#]*(\d+)|\b)/i);
-    return slide && (slide[1] || 'next');
-  }
-  async function sendSlides(commands) {
-    const code = prefs.slideCode;
-    let error = '';
-    if (code.length !== 10) error = 'Enter the 10-character code from the slides computer.';
-    else if ((commands.join(' ').match(/\d+/g) || []).some(n => n < 1 || n > 127)) error = 'Slide cues can only use numbers 1 to 127.';
-    else try {
-      // No retry: a late slide change is worse than a missed one.
-      const res = await fetch(`${RELAY}/${code}`, {method:'POST', body:commands.join(' '), signal:AbortSignal.timeout(4000)});
-      if (!res.ok) error = 'Slide not sent. Change it by hand.';
-      else if (!(await res.json()).receivers) error = 'Slides computer is not connected.';
-    } catch { error = 'Slide not sent. Check the internet.'; }
-    $('slideMsg').textContent = error || 'Sent. Check the slides computer.';
-    $('slideMsg').classList.toggle('err', !!error);
-    if (error) {
-      slideErrorUntil = Date.now() + 6000;
-      setStatus(error, 'err');
-    }
-  }
-  function fireSlides(from, to) {
-    if (!prefs.slideCues) return;
-    // One message keeps cues crossed together in order.
-    const due = slideCues.filter(c => c.index > from && c.index <= to && !firedSlides.has(c.offset));
-    due.forEach(c => firedSlides.add(c.offset));
-    if (due.length) sendSlides(due.map(c => c.command));
-  }
-
   // Speech Recognition
   function startMic(switching = false) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2661,13 +2597,11 @@
       if (latestWords && latestWords.length) {
         hearing(true);
         const prefix = prefs.lang === 'bilingual' ? activeLang.slice(0,2).toUpperCase() + ' · ' : '';
-        if (Date.now() >= slideErrorUntil) setStatus(prefix + 'Heard: ' + latestWords.slice(-6).join(' '), 'live');
+        setStatus(prefix + 'Heard: ' + latestWords.slice(-6).join(' '), 'live');
       }
       if (changed && newPos > pos) {
         manualScrollUntil = 0;
-        const from = pos;
         setPos(newPos, { scroll: true, voice: true });
-        fireSlides(from, pos);
       }
     };
 
@@ -3024,10 +2958,6 @@
     }
   };
   $('optFocus').onchange = e => { prefs.focus = e.target.checked; persistPrefs(); };
-  $('slideURL').textContent = new URL('slides.html', location.href).href.replace(/^https?:\/\//, '');
-  $('optSlides').onchange = e => { prefs.slideCues = e.target.checked; persistPrefs(); };
-  $('slideCode').onchange = e => { prefs.slideCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); persistPrefs(); };
-  $('slideTest').onclick = () => sendSlides(['next']);
   $('optSmooth').onchange = e => { prefs.smoothAnimations = e.target.checked; persistPrefs(); };
   $('optHighlight').onchange = e => { prefs.highlightActive = e.target.checked; persistPrefs(); };
   $('optClock').onchange = e => { prefs.showClock = e.target.checked; persistPrefs(); };
