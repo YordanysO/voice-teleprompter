@@ -1,4 +1,4 @@
-const CACHE = 'vt-cache-v9';
+const CACHE = 'vt-cache-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -46,7 +46,7 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       let response;
       try {
-        response = await fetch(req);
+        response = await fetch(req, { cache: 'no-cache' });
         if (validPage(response)) {
           try {
             const cache = await caches.open(CACHE);
