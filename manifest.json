@@ -1,0 +1,23 @@
+{
+  "name": "Voice Teleprompter",
+  "short_name": "Prompter",
+  "description": "Voice-following and auto-scroll teaching teleprompter. Stores scripts privately on your device.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#f4f7fb",
+  "icons": [
+    {
+      "src": "favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
