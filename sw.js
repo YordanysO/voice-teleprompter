@@ -1,10 +1,11 @@
-const CACHE = 'vt-cache-v3';
+const CACHE = 'vt-cache-v4';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './apple-touch-icon.png',
-  './favicon.png'
+  './favicon.png',
+  './mammoth.min.js'
 ];
 const assetURLs = new Set(ASSETS.map(path => new URL(path, self.location.href).href));
 

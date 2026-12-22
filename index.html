@@ -253,12 +253,13 @@
   }
   .lang-badge strong{color:var(--text)}
 
-  textarea#paste{
+  #paste:empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
+  #paste{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;
     height:34dvh;min-height:190px;resize:vertical;line-height:1.52;
     font-family:'Times New Roman',Times,serif;font-size:17px;
     background:color-mix(in srgb,var(--card) 72%,var(--surface));
   }
-  textarea#paste.drag{border-color:var(--accent);border-style:dashed}
+  #paste.drag{border-color:var(--accent);border-style:dashed}
   .msg{font-size:13.5px;color:var(--accent);min-height:20px;margin:8px 0 6px;font-weight:500}
   .msg.err{color:var(--danger)}
 
@@ -427,6 +428,8 @@
     text-decoration-thickness:0.09em;
     text-underline-offset:0.12em;
   }
+  #text mark,#paste mark{color:#191919;border-radius:.08em}
+  body.highlight-active #text .cur mark{box-shadow:0 2px 0 var(--orange)}
   #text span.heading{color:var(--accent);font-weight:700;font-size:.78em;opacity:.92}
   #text span.cue{color:color-mix(in srgb,var(--accent) 85%,#3b82f6);font-size:.66em;font-style:italic;opacity:.9}
   .stop-sign{display:none;text-align:center;margin:0.35em 0;font-size:.62em;opacity:.9;user-select:none}
@@ -617,7 +620,7 @@
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
         </svg>
         <span>Upload</span>
-        <input id="file" type="file" accept=".txt,.md,.docx" hidden>
+        <input id="file" type="file" accept=".txt,.md,.docx,.html,.htm" hidden>
       </label>
       <button id="shareCurrent" type="button">
         <svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -645,7 +648,7 @@
       </div>
     </div>
 
-    <textarea id="paste" class="field" placeholder="Paste script here…"></textarea>
+    <div id="paste" class="field" contenteditable="true" role="textbox" aria-label="Script" aria-multiline="true" data-placeholder="Paste script here…"></div>
     <div id="setupMsg" class="msg"></div>
 
     <div class="cta-row">
@@ -817,6 +820,10 @@
       <span class="switch"><input type="checkbox" id="optPreserve"><span class="slider-sw"></span></span>
     </label>
     <label class="trow">
+      <span class="trow-text"><span class="trow-title">Skip (notes)</span></span>
+      <span class="switch"><input type="checkbox" id="optNotes"><span class="slider-sw"></span></span>
+    </label>
+    <label class="trow">
       <span class="trow-text"><span class="trow-title">Smooth Animations</span></span>
       <span class="switch"><input type="checkbox" id="optSmooth"><span class="slider-sw"></span></span>
     </label>
@@ -955,6 +962,7 @@
     showStops: false,
     rotateScreen: false,
     preserveFormatting: true,
+    skipNotes: true,
     smoothAnimations: true,
     highlightActive: true,
     showClock: false,
@@ -1015,7 +1023,9 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
   function countWords(text) {
-    return (text || '').trim().split(/\s+/).filter(Boolean).length;
+    let count = 0;
+    for (const part of tokens(text)) if (part.type === 'word') count++;
+    return count;
   }
   function deriveTitle(text, fallback = 'Untitled script') {
     const first = (text || '').split(/\r?\n/).map(l => l.replace(/^#+\s*/, '').trim()).find(Boolean);
@@ -1048,7 +1058,8 @@
   const STOP_PT = new Set(['o','a','os','as','de','do','da','dos','das','em','no','na','um','uma','para','com','por','que','nao','mais','como','mas','foi','sao','esta','esse','voce','ele','ela','muito','tambem','quando']);
 
   function detectLanguage(text) {
-    const sample = (text || '').slice(0, 4000);
+    const sample = Array.from(tokens((text || '').slice(0, 4000)))
+      .filter(t => t.type === 'word').map(t => t.value).join(' ');
     if (!sample.trim()) return 'en-US';
     let es = 0, en = 0, fr = 0, pt = 0;
 
@@ -1081,13 +1092,13 @@
 
   function resolveLang(text) {
     if (prefs.lang && prefs.lang !== 'auto') return prefs.lang;
-    return detectLanguage(text || $('paste').value || currentText);
+    return detectLanguage(text || $('paste').innerText || currentText);
   }
 
   function updateLangBadge() {
     const el = $('langBadgeText');
     if (prefs.lang === 'auto') {
-      const sample = $('paste').value.trim();
+      const sample = $('paste').innerText.trim();
       if (!sample) {
         el.innerHTML = '<strong>Auto</strong>';
       } else {
@@ -1185,6 +1196,7 @@
     $('optMirror').checked = !!prefs.mirror;
     $('optStops').checked = !!prefs.showStops;
     $('optRotate').checked = !!prefs.rotateScreen;
+    $('optNotes').checked = prefs.skipNotes;
     $('optPreserve').checked = !!prefs.preserveFormatting;
     $('optSmooth').checked = !!prefs.smoothAnimations;
     $('optHighlight').checked = !!prefs.highlightActive;
@@ -1246,14 +1258,14 @@
     return true;
   }
 
-  function saveToLibrary(title, text, wordPos = 0, existingId = null) {
+  function saveToLibrary(title, {text, formats}, wordPos = 0, existingId = null) {
     const cleanText = (text || '').trim();
     if (!cleanText) return null;
     const wordCount = countWords(cleanText);
     const item = {
       id: existingId || genId(),
       title: (title || '').trim() || deriveTitle(cleanText),
-      text: cleanText, wordCount,
+      text: cleanText, formats, wordCount, skipNotes: prefs.skipNotes,
       pos: Math.min(wordPos, wordCount),
       updatedAt: Date.now()
     };
@@ -1271,6 +1283,7 @@
     if (!item) return;
     item.pos = pos;
     item.wordCount = words.length;
+    item.skipNotes = prefs.skipNotes;
     item.updatedAt = Date.now();
     if (!saveJSON(KEY_LIB, library)) {
       setStatus('Could not save reading position.', 'err');
@@ -1347,7 +1360,7 @@
       edit.onclick = () => {
         selectScript(item.id);
         $('title').value = item.title;
-        $('paste').value = item.text;
+        setEditor(item);
         updateLangBadge();
         setSetupMsg(`Loaded "${item.title}" into editor.`);
         renderLibrary();
@@ -1358,7 +1371,7 @@
       share.className = 'icon sm ghost';
       share.title = 'Share or export';
       share.innerHTML = SVG_SHARE;
-      share.onclick = () => exportScript(item.title, item.text);
+      share.onclick = () => exportScript(item.title, item);
 
       const del = document.createElement('button');
       del.className = 'icon sm ghost';
@@ -1369,9 +1382,11 @@
         if (!commitLibrary(library.filter(s => s.id !== item.id))) return;
         if (activeId === item.id) {
           selectScript(null);
-          if ($('paste').value.trim() === item.text && $('title').value.trim() === item.title) {
+          const draft = readDocument(pasteEl);
+          if (draft.text === item.text && $('title').value.trim() === item.title &&
+              JSON.stringify(draft.formats) === JSON.stringify(item.formats || [])) {
             $('title').value = '';
-            $('paste').value = '';
+            setEditor({text:''});
             updateLangBadge();
           }
         }
@@ -1385,13 +1400,150 @@
     }
   }
 
+  // Only text and explicit emphasis cross the clipboard/document boundary.
+  // Offsets use UTF-16, like DOM ranges and String.slice.
+  function readDocument(root, trim = true) {
+    let text = '', pending = 0;
+    const formats = [];
+    function visit(node, style) {
+      if (node.nodeType === 3) {
+        const value = node.data.replace(/\u00a0/g, ' ');
+        if (!value || (pending && !value.trim() && /\n/.test(value))) return;
+        if (pending && text) text += '\n'.repeat(pending);
+        pending = 0;
+        const start = text.length;
+        text += value;
+        if (style.bold || style.italic || style.underline || style.color) {
+          formats.push({start, end: text.length, ...style});
+        }
+        return;
+      }
+      if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
+      const tag = node.tagName;
+      if (/^(SCRIPT|STYLE|HEAD|TITLE|OBJECT|IFRAME|SVG|NOSCRIPT|TEMPLATE)$/i.test(tag) || node.hidden) return;
+      if (tag === 'BR') { text += '\n'; pending = 0; return; }
+      const css = node.style;
+      const block = /^(P|DIV|LI|H[1-6]|TR|BLOCKQUOTE|PRE)$/.test(tag);
+      const gap = tag === 'P' ? 2 : 1;
+      if (block && text) pending = Math.max(pending, gap);
+      if (tag === 'TD' && node.previousElementSibling) text += '\t';
+      const next = {...style};
+      if (/^(B|STRONG|H[1-6])$/.test(tag)) next.bold = true;
+      if (css.fontWeight) next.bold = css.fontWeight === 'bold' || Number(css.fontWeight) >= 600;
+      if (/^(I|EM)$/.test(tag) || css.fontStyle === 'italic') next.italic = true;
+      if (tag === 'U' || css.textDecorationLine.includes('underline')) next.underline = true;
+      const color = css.backgroundColor;
+      if (tag === 'MARK') next.color = color || '#ffeb58';
+      if (color && !/^(transparent|white|rgb\(255, 255, 255\)|rgba\(.*?, 0\))$/.test(color)) next.color = color;
+      for (const child of node.childNodes) visit(child, next);
+      if (block) pending = Math.max(pending, gap);
+    }
+    for (const child of root.childNodes) visit(child, {});
+    if (!trim) return {text, formats};
+    const offset = text.length - text.trimStart().length;
+    text = text.trim();
+    for (const f of formats) {
+      f.start = Math.max(0, f.start - offset);
+      f.end = Math.min(text.length, f.end - offset);
+    }
+    return {text, formats: formats.filter(f => f.end > f.start)};
+  }
+
+  function fromHTML(html, trim = true) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    return readDocument(template.content, trim);
+  }
+
+  // Paint a text range, even if formatting changes halfway through a word.
+  function writer({text, formats = []}) {
+    let i = 0;
+    return (parent, start = 0, end = text.length) => {
+      while (start < end) {
+        while (formats[i] && formats[i].end <= start) i++;
+        const f = formats[i];
+        if (!f || f.start > start) {
+          const stop = Math.min(end, f?.start ?? end);
+          parent.append(text.slice(start, stop));
+          start = stop;
+          continue;
+        }
+        let target = parent;
+        for (const [flag, tag] of [[f.bold,'strong'],[f.italic,'em'],[f.underline,'u'],[f.color,'mark']]) {
+          if (!flag) continue;
+          const el = document.createElement(tag);
+          if (tag === 'mark') {
+            el.style.backgroundColor = f.color;
+            const rgb = el.style.backgroundColor.match(/[\d.]+/g);
+            if (rgb && rgb.length >= 3 && rgb[0]*.299 + rgb[1]*.587 + rgb[2]*.114 < 135) el.style.color = '#fff';
+          }
+          target.append(el);
+          target = el;
+        }
+        const stop = Math.min(end, f.end);
+        target.append(text.slice(start, stop));
+        start = stop;
+      }
+    };
+  }
+
+  function setEditor(doc) {
+    const editor = $('paste');
+    editor.replaceChildren();
+    writer(doc)(editor);
+    editor.scrollTop = 0;
+  }
+
+  function insertDocument(doc) {
+    const box = document.createElement('div');
+    writer(doc)(box);
+    // Insert only nodes rebuilt by writer, keeping the native undo stack.
+    if (!document.execCommand('insertHTML', false, box.innerHTML.replace(/\n/g, '<br>').replace(/^ | $/g, '&nbsp;'))) {
+      const selection = window.getSelection();
+      if (!selection.rangeCount || !pasteEl.contains(selection.anchorNode)) return;
+      const range = selection.getRangeAt(0);
+      range.deleteContents();
+      const fragment = document.createDocumentFragment();
+      fragment.append(...box.childNodes);
+      const last = fragment.lastChild;
+      range.insertNode(fragment);
+      range.setStartAfter(last);
+      range.collapse(true);
+      updateLangBadge();
+    }
+  }
+
+  const highlightColors = {
+    yellow:'#ffff00', green:'#00ff00', cyan:'#00ffff', magenta:'#ff00ff',
+    blue:'#0000ff', red:'#ff0000', darkBlue:'#000080', darkCyan:'#008080',
+    darkGreen:'#008000', darkMagenta:'#800080', darkRed:'#800000',
+    darkYellow:'#808000', darkGray:'#808080', lightGray:'#c0c0c0',
+    black:'#000000', white:'#ffffff'
+  };
+
+  async function readWord(file) {
+    await loadMammoth();
+    const styleMap = Object.keys(highlightColors).map(c => `highlight[color='${c}'] => mark.${c}`);
+    const result = await mammoth.convertToHtml({arrayBuffer: await file.arrayBuffer()}, {
+      styleMap: [...styleMap, 'highlight => mark', 'u => u'],
+      includeEmbeddedStyleMap: false,
+      convertImage: () => []
+    });
+    const template = document.createElement('template');
+    template.innerHTML = result.value;
+    for (const mark of template.content.querySelectorAll('mark')) {
+      mark.style.backgroundColor = highlightColors[mark.className] || '#ffeb58';
+    }
+    return readDocument(template.content);
+  }
+
   // File import
   function loadMammoth() {
     if (window.mammoth) return Promise.resolve();
     if (!mammothPromise) {
       mammothPromise = new Promise((resolve, reject) => {
         const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js';
+        s.src = './mammoth.min.js';
         s.onload = () => resolve();
         s.onerror = () => {
           mammothPromise = null;
@@ -1407,18 +1559,14 @@
     if (!f) return;
     setSetupMsg(`Loading "${f.name}"…`);
     try {
-      let text = '';
-      if (/\.docx$/i.test(f.name)) {
-        await loadMammoth();
-        const res = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() });
-        text = res.value || '';
-      } else {
-        text = await f.text();
-      }
+      const doc = /\.docx$/i.test(f.name) ? await readWord(f) :
+        /\.html?$/i.test(f.name) ? fromHTML(await f.text()) :
+        {text:(await f.text()).replace(/\r\n?/g, '\n').trim()};
+      const {text} = doc;
       if (!text.trim()) throw new Error('That file appears to be empty.');
-      const cleanName = f.name.replace(/\.(txt|md|docx)$/i, '');
+      const cleanName = f.name.replace(/\.(txt|md|docx|html?)$/i, '');
       $('title').value = cleanName;
-      $('paste').value = text.trim();
+      setEditor(doc);
       selectScript(null);
       renderLibrary();
       updateLangBadge();
@@ -1430,13 +1578,20 @@
     }
   }
 
-  async function exportScript(title, text) {
+  async function exportScript(title, {text, formats}) {
     const cleanText = (text || '').trim();
     if (!cleanText) return setSetupMsg('Nothing to export yet.', true);
-    const safeName = ((title || deriveTitle(cleanText)).replace(/[^\w\- ]+/g, '').trim() || 'script') + '.txt';
-    const file = new File([cleanText], safeName, { type: 'text/plain' });
+    const rich = formats?.length > 0;
+    const safeName = ((title || deriveTitle(cleanText)).replace(/[^\w\- ]+/g, '').trim() || 'script') + (rich ? '.html' : '.txt');
+    let content = cleanText;
+    if (rich) {
+      const body = document.createElement('div');
+      writer({text, formats})(body);
+      content = '<!doctype html><meta charset="utf-8"><div style="white-space:pre-wrap">' + body.innerHTML + '</div>';
+    }
+    const file = new File([content], safeName, {type: rich ? 'text/html' : 'text/plain'});
 
-    if (navigator.share) {
+    if (navigator.share && (!rich || navigator.canShare?.({files:[file]}))) {
       try {
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ title: safeName, files: [file] });
@@ -1456,88 +1611,116 @@
   }
 
   // Script parser
-  function appendInlineLine(parent, line) {
-    if (/^\s*#{1,6}\s+/.test(line)) {
-      const s = document.createElement('span');
-      s.className = 'heading';
-      s.textContent = line.replace(/^\s*#{1,6}\s+/, '');
-      parent.append(s);
-      return;
+  // Keep cue boundaries independent of emphasis and share tokenization with
+  // progress, language detection and speech recognition.
+  function* tokens(text, skipNotes = prefs.skipNotes) {
+    const stack = [], ends = new Map();
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '[' || (skipNotes && c === '(')) stack.push(i);
+      else if (stack.length && ((c === ']' && text[stack.at(-1)] === '[') ||
+               (c === ')' && text[stack.at(-1)] === '('))) ends.set(stack.pop(), i + 1);
     }
-    const parts = line.split(/(\[[^\]\n]{1,60}\])/g);
-    for (const part of parts) {
-      if (!part) continue;
-      if (/^\[[^\]\n]{1,60}\]$/.test(part)) {
-        if (/stop|pause|break|hold/i.test(part)) {
-          const ico = document.createElement('span');
-          ico.className = 'inline-stop';
-          ico.textContent = '🛑';
-          parent.append(ico);
+    const token = /\n+|[^\S\n]+|[-–—]+|[^\s(\[–—-]+/y;
+    const heading = /[ \t]*#{1,6}[ \t]+[^\n]*/y;
+    for (let i = 0; i < text.length;) {
+      let type = 'plain', end;
+      heading.lastIndex = i;
+      if ((!i || text[i-1] === '\n') && heading.test(text)) {
+        type = 'heading';
+        end = heading.lastIndex;
+      } else if (ends.has(i)) {
+        type = 'cue';
+        end = ends.get(i);
+      } else {
+        token.lastIndex = i;
+        token.exec(text);
+        end = token.lastIndex || i + 1;
+        if (end === i + 1 && (text[i] === '(' || text[i] === '[')) {
+          while (end < text.length && !/[\s(\[–—-]/.test(text[end])) end++;
         }
-        const s = document.createElement('span');
-        s.className = 'cue';
-        s.textContent = part;
-        parent.append(s);
-        continue;
+        if (text[i] === '\n') type = 'break';
+        else if (norm(text.slice(i, end))) type = 'word';
       }
-      for (const tok of part.split(/(\s+)/)) {
-        if (!tok) continue;
-        if (/^\s+$/.test(tok)) { parent.append(tok); continue; }
-        const subTokens = tok.split(/([-–—]+)/);
-        for (const st of subTokens) {
-          if (!st) continue;
-          const n = norm(st);
-          if (!n) { parent.append(st); continue; }
-          const idx = words.length;
-          const s = document.createElement('span');
-          s.className = 'w';
-          s.dataset.i = idx;
-          s.textContent = st;
-          words.push(n);
-          spans.push(s);
-          parent.append(s);
+      yield {type, start:i, end, value:text.slice(i, end)};
+      i = end;
+    }
+  }
+
+  // Older libraries counted parenthetical text. Anchor progress to the same
+  // source word before switching between spoken and silent notes.
+  function alignLibraryPositions() {
+    for (const item of library) {
+      const before = item.skipNotes ?? false;
+      if (before !== prefs.skipNotes && item.text.includes('(')) {
+        let index = 0, offset = item.text.length;
+        for (const part of tokens(item.text, before)) {
+          if (part.type === 'word' && index++ === item.pos) { offset = part.start; break; }
+        }
+        item.pos = 0;
+        item.wordCount = 0;
+        for (const part of tokens(item.text)) {
+          if (part.type !== 'word') continue;
+          if (part.start < offset) item.pos++;
+          item.wordCount++;
         }
       }
+      item.skipNotes = prefs.skipNotes;
     }
   }
 
   function buildScript(text) {
     currentText = text;
     const container = $('text');
-    container.textContent = '';
+    const paint = writer({text, formats: prefs.preserveFormatting ? getActiveScript()?.formats : []});
     words = [];
     spans = [];
     renderedPos = -1;
-
     const frag = document.createDocumentFragment();
-    const paragraphs = text.replace(/\r\n/g, '\n').split(/\n{2,}/);
-
-    paragraphs.forEach((rawPara, pIdx) => {
-      if (pIdx > 0) {
-        const stop = document.createElement('div');
-        stop.className = 'stop-sign';
-        stop.textContent = '🛑';
-        stop.setAttribute('aria-hidden', 'true');
-        frag.append(stop);
-      }
-      const pEl = document.createElement('div');
-      pEl.className = 'para';
-
-      if (prefs.preserveFormatting) {
-        const lines = rawPara.split('\n');
-        lines.forEach((ln, li) => {
-          if (li > 0) pEl.append('\n');
-          appendInlineLine(pEl, ln);
-        });
+    function paragraph() {
+      const el = document.createElement('div');
+      el.className = 'para';
+      frag.append(el);
+      return el;
+    }
+    let parent = paragraph();
+    for (const {type, start, end, value} of tokens(text)) {
+      if (type === 'break') {
+        if (value.length === 1) parent.append(prefs.preserveFormatting ? '\n' : ' ');
+        else {
+          const stop = document.createElement('div');
+          stop.className = 'stop-sign';
+          stop.textContent = '🛑';
+          stop.setAttribute('aria-hidden', 'true');
+          frag.append(stop);
+          parent = paragraph();
+          if (prefs.preserveFormatting) parent.append(value.slice(2));
+        }
+      } else if (type === 'plain') {
+        paint(parent, start, end);
       } else {
-        const collapsed = rawPara.split('\n').map(l => l.trim()).filter(Boolean).join(' ');
-        appendInlineLine(pEl, collapsed);
+        if (type === 'cue' && /^\[\s*(stop|pause|break|hold)\b/i.test(value)) {
+          const stop = document.createElement('span');
+          stop.className = 'inline-stop';
+          stop.textContent = '🛑';
+          parent.append(stop);
+        }
+        const el = document.createElement('span');
+        el.className = type;
+        el.dataset.offset = start;
+        if (type === 'word') {
+          el.className = 'w';
+          el.dataset.i = words.length;
+          words.push(norm(value));
+          spans.push(el);
+        }
+        paint(el, type === 'heading' ? start + value.match(/^\s*#+\s+/)[0].length : start, end);
+        parent.append(el);
       }
-      frag.append(pEl);
-    });
-
-    container.append(frag);
+    }
+    container.replaceChildren(frag);
   }
+
 
   function getScroller() { return prefs.rotateScreen ? $('text-stage') : window; }
   function getScrollTop() { return prefs.rotateScreen ? $('text-stage').scrollTop : window.scrollY; }
@@ -1607,7 +1790,7 @@
     setSetupMsg('');
     manualScrollUntil = 0;
     $('title').value = item.title;
-    $('paste').value = item.text;
+    setEditor(item);
     buildScript(item.text);
     setPos(startAt, { scroll: false, force: true });
     $('setup').hidden = true;
@@ -1909,6 +2092,15 @@
   };
 
   const pasteEl = $('paste');
+  pasteEl.addEventListener('paste', e => {
+    const data = e.clipboardData;
+    if (!data) return;
+    e.preventDefault();
+    const html = data.getData('text/html');
+    const doc = html && fromHTML(html, false);
+    if (doc?.text && doc.formats.length) insertDocument(doc);
+    else document.execCommand('insertText', false, data.getData('text/plain') || doc?.text || '');
+  });
   pasteEl.addEventListener('input', updateLangBadge);
   pasteEl.addEventListener('dragover', e => { e.preventDefault(); pasteEl.classList.add('drag'); });
   pasteEl.addEventListener('dragleave', () => pasteEl.classList.remove('drag'));
@@ -1921,7 +2113,7 @@
 
   $('newBtn').onclick = () => {
     $('title').value = '';
-    $('paste').value = '';
+    setEditor({text:''});
     selectScript(null);
     setSetupMsg('');
     updateLangBadge();
@@ -1929,21 +2121,23 @@
   };
 
   $('saveBtn').onclick = () => {
-    const text = $('paste').value.trim();
+    const doc = readDocument(pasteEl);
+    const {text} = doc;
     if (!text) return setSetupMsg('Paste or upload a script first.', true);
     const existing = getActiveScript();
-    const item = saveToLibrary($('title').value, text, existing ? existing.pos : 0, existing?.id || null);
+    const item = saveToLibrary($('title').value, doc, existing ? existing.pos : 0, existing?.id || null);
     if (item) setSetupMsg(`Saved "${item.title}" to this device.`);
   };
 
-  $('shareCurrent').onclick = () => exportScript($('title').value, $('paste').value);
+  $('shareCurrent').onclick = () => exportScript($('title').value, readDocument(pasteEl));
 
   $('go').onclick = () => {
-    const text = $('paste').value.trim();
+    const doc = readDocument(pasteEl);
+    const {text} = doc;
     if (!text) return setSetupMsg('Paste or upload a script first.', true);
     const existing = getActiveScript();
     const sameText = existing && existing.text.trim() === text;
-    const item = saveToLibrary($('title').value, text, sameText ? existing.pos : 0, existing?.id || null);
+    const item = saveToLibrary($('title').value, doc, sameText ? existing.pos : 0, existing?.id || null);
     if (item) openScript(item);
   };
 
@@ -1983,6 +2177,15 @@
     prefs.rotateScreen = e.target.checked;
     persistPrefs();
     requestAnimationFrame(() => scrollToPos(pos, false));
+  };
+  $('optNotes').onchange = e => {
+    const offset = Number(spans[pos]?.dataset.offset ?? currentText.length);
+    prefs.skipNotes = e.target.checked;
+    alignLibraryPositions();
+    persistPrefs();
+    buildScript(currentText);
+    const next = spans.findIndex(s => Number(s.dataset.offset) >= offset);
+    setPos(next < 0 ? words.length : next, {force:true, smooth:false});
   };
   $('optPreserve').onchange = e => {
     prefs.preserveFormatting = e.target.checked;
@@ -2056,7 +2259,7 @@
   };
   $('exportBtn').onclick = () => {
     const item = getActiveScript();
-    exportScript(item?.title || $('title').value, item?.text || $('paste').value);
+    exportScript(item?.title || $('title').value, item || readDocument(pasteEl));
   };
 
   // Delegated tap-to-jump on words
@@ -2085,7 +2288,7 @@
   // Keyboard shortcuts
   window.addEventListener('keydown', e => {
     if ($('prompter').hidden) return;
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    if (e.target.isContentEditable || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
     if (e.code === 'Space') {
       e.preventDefault();
       if (listening) { stopMic(); setStatus('Mic paused.'); }
@@ -2214,12 +2417,13 @@
   }
 
   // Boot
+  alignLibraryPositions();
   applyPrefs();
   clockInterval = setInterval(updateClock, 15000);
   const initialActive = getActiveScript();
   if (initialActive) {
     $('title').value = initialActive.title;
-    $('paste').value = initialActive.text;
+    setEditor(initialActive);
   }
   updateLangBadge();
   renderLibrary();
