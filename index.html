@@ -1916,7 +1916,7 @@
     pos = clamped;
     if (!voice) {
       if (listening && pendingSpeech.length) setStatus('Listening…', 'live');
-      pendingSpeech = [];
+      resetMatch();
     }
     syncLanguage();
 
@@ -2165,6 +2165,13 @@
     if (active) hearingTimeout = setTimeout(() => hearing(false), 1400);
   }
 
+  function resetMatch() {
+    pendingSpeech = [];
+    for (const state of resultSeen.values()) {
+      state.locked = state.peak;
+      state.base = [];
+    }
+  }
   function syncLanguage() {
     clearTimeout(switchTimeout);
     if (!listening || prefs.lang !== 'bilingual' || !passageLanguages[pos] ||
@@ -2174,12 +2181,23 @@
     }, 80);
   }
 
-  function advance(spoken, fromIdx, p) {
-    for (const w of spoken.slice(fromIdx)) {
+  function advance(spoken, fromIdx, p, state) {
+    for (let n = fromIdx; n < spoken.length; n++) {
+      const w = spoken[n];
       if (p >= words.length) break;
-      if (!pendingSpeech.length || !prefs.adLib) {
-        if (w === words[p]) { p++; pendingSpeech = []; continue; }
-        if (w === words[p - 1]) continue;
+      // Hesitations neither start a hold nor interrupt a returning phrase.
+      if (w !== words[p] && /^(?:u+m+|u+h+|e+h+|e+m+|m{2,}|hm+)$/.test(w)) continue;
+      // One stray token is common in live dictation. Only enter a hold
+      // after two misses, and only use fuzzy matching at the current word.
+      if (pendingSpeech.length < 2 || !prefs.adLib) {
+        if (w !== words[p] && w === words[p - 1]) continue;
+        if (w === words[p] || (w.length >= 4 && !words.slice(Math.max(0, p - 3), p).includes(w)
+            && similar(words[p], w))) {
+          p++;
+          state.locked = n + 1;
+          pendingSpeech = [];
+          continue;
+        }
       }
       // Carry evidence across recognition results. One common word is never
       // enough to leave an aside or jump to a later occurrence.
@@ -2189,11 +2207,31 @@
       if (prefs.lang === 'bilingual') {
         while (needed > 1 && passageLanguages[p + needed - 1] !== passageLanguages[p]) needed--;
       }
+      // A recognizer may omit a word. Accept the next two exact words
+      // only when the pair is distinctive and unique in the local context.
+      if (needed === 3 && pendingSpeech.length === 2 &&
+          pendingSpeech[0] === words[p+1] && w === words[p+2] &&
+          pendingSpeech.some(v => v.length >= 4 && !STOP_EN.has(v) && !STOP_ES.has(v))) {
+        let unique = true;
+        for (let i = Math.max(0,p-12); i <= Math.min(p+12,words.length-2); i++) {
+          if (i !== p+1 && words[i] === pendingSpeech[0] && words[i+1] === w) {
+            unique = false;
+            break;
+          }
+        }
+        if (unique) {
+          p += 3;
+          state.locked = n + 1;
+          pendingSpeech = [];
+          continue;
+        }
+      }
       if (pendingSpeech.length < needed) continue;
       const tail = pendingSpeech.slice(-needed);
       const matches = i => tail.every((word, j) => words[i+j] === word);
       if (matches(p)) {
         p += needed;
+        state.locked = n + 1;
         pendingSpeech = [];
         continue;
       }
@@ -2201,6 +2239,7 @@
       if (needed === 3 && tail.filter((v,j) => v === words[p+j]).length === 2 &&
           tail.every((v,j) => v === words[p+j] || (v.length >= 5 && similar(v, words[p+j])))) {
         p += 3;
+        state.locked = n + 1;
         pendingSpeech = [];
         continue;
       }
@@ -2215,6 +2254,7 @@
       }
       if (candidate > p && tail.some(v => v.length >= 4 && !STOP_EN.has(v) && !STOP_ES.has(v))) {
         p = candidate + 3;
+        state.locked = n + 1;
         pendingSpeech = [];
       }
     }
@@ -2286,32 +2326,26 @@
         const curr = raw.split(/[\s\-–—]+/).map(norm).filter(Boolean);
         latestWords = curr;
 
-        const prev = resultSeen.get(i) || [];
-        // Reconsider only the unconsumed tail when the recognizer corrects
-        // an interim result. Never replay words that moved the cursor.
-        if (curr.length >= prev.length) {
-          if (curr.length > prev.length) {
-            const time = micTime();
-            samples.push({time, count:curr.length - prev.length});
-            while (samples.length && samples[0].time <= time - 30000) samples.shift();
-            updatePace();
-          }
-          let startIdx = prev.length;
-          const limit = Math.min(pendingSpeech.length, prev.length);
-          let retry = 0;
-          while (retry < limit && pendingSpeech.at(-1-retry) === prev.at(-1-retry)) retry++;
-          for (let k = prev.length - retry; k < prev.length; k++) {
-            if (prev[k] !== curr[k]) {
-              pendingSpeech.length -= prev.length - k;
-              startIdx = k;
-              break;
-            }
-          }
-          if (!navigation.open) newPos = advance(curr, startIdx, newPos);
+        // A recognizer can replace "every one" with "everyone". Only
+        // replay the uncommitted part, even if the transcript got shorter.
+        const state = resultSeen.get(i) || {locked:0, peak:0, base:pendingSpeech.slice()};
+        if (curr.length > state.peak) {
+          const time = micTime();
+          samples.push({time, count:curr.length - state.peak});
+          state.peak = curr.length;
+          while (samples.length && samples[0].time <= time - 30000) samples.shift();
+          updatePace();
+        }
+        if (navigation.open) {
+          state.locked = Math.max(state.locked, curr.length);
+          state.base = [];
+        } else {
+          pendingSpeech = state.locked ? [] : state.base.slice();
+          newPos = advance(curr, state.locked, newPos, state);
           changed = true;
         }
         if (res.isFinal) resultSeen.delete(i);
-        else if (curr.length >= prev.length) resultSeen.set(i, curr);
+        else resultSeen.set(i, state);
       }
 
       if (latestWords && latestWords.length) {
@@ -2617,7 +2651,7 @@
   };
   $('optAdLib').onchange = e => {
     prefs.adLib = e.target.checked;
-    pendingSpeech = [];
+    resetMatch();
     persistPrefs();
     if (listening) setStatus('Listening…', 'live');
   };
