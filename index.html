@@ -260,11 +260,12 @@
   .toolRow button:is(:hover,[aria-pressed=true],[aria-expanded=true]){background:var(--surface2);color:var(--accent)}
   #colors{border-top:1px solid var(--border)}
   #colors i{width:22px;height:22px;border-radius:50%;border:1px solid #0002}
-  #pace{position:fixed;bottom:calc(10px + var(--sab));left:50%;transform:translateX(-50%);
-    font-size:13px;line-height:1.4;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;
-    z-index:19;color:var(--bar-fg);background:var(--bar-bg);backdrop-filter:blur(12px);
-    padding:7px 14px;border:1px solid var(--bar-border);border-radius:99px;pointer-events:none}
-  #pace.late{color:var(--danger)}
+  #pace{
+    font-size:13px;line-height:1.3;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;
+    color:var(--bar-fg);opacity:.88;padding:0 6px;pointer-events:none;text-align:center;
+    flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  }
+  #pace.late{color:var(--danger);opacity:1}
   #paste:empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
   #paste{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;
     height:34dvh;min-height:190px;resize:vertical;line-height:1.52;
@@ -331,7 +332,7 @@
   #prompter{min-height:100dvh;position:relative;background:var(--prompter-bg);color:var(--prompter-fg)}
   #bar{
     position:fixed;top:0;left:0;right:0;z-index:20;
-    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
     padding:calc(8px + var(--sat)) calc(10px + var(--sar)) 8px calc(10px + var(--sal));
     background:var(--bar-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
     border-bottom:1px solid var(--bar-border);color:var(--bar-fg);
@@ -383,6 +384,10 @@
   #bar .bar-group:first-child, #settingsBtn {flex:none}
   #bar .led-display {flex-shrink:1;min-width:0}
   #bar .led-display svg {max-width:100%}
+  @media (max-width:820px) {
+    #bar {row-gap:2px}
+    #pace {order:3;flex-basis:100%;font-size:12px;padding:0}
+  }
   @media (max-width:600px) {
     #bar .led-display:not([hidden]) ~ #prog {display:none}
     #bar #mic-label {display:none}
@@ -422,6 +427,7 @@
     max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     transition:opacity .25s;box-shadow:var(--shadow-sm);
   }
+  #status:not(.err){display:none}
   #status.err{color:var(--danger);border-color:var(--danger);opacity:1}
   #status.live{opacity:1;font-weight:500}
 
@@ -462,7 +468,6 @@
   #text span.w{cursor:pointer;border-radius:3px}
   body.smooth #text span.w{transition:color .14s ease,text-decoration-color .14s ease,opacity .14s ease}
   #text span.done{opacity:.38}
-  body.focus #status:not(.err){display:none}
   body.focus #text .w{opacity:.30}
   body.focus #text .w[data-near]{opacity:.65}
   body.focus #text .w[data-line],body.focus #text .cur{opacity:1}
@@ -808,6 +813,7 @@
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z"/></svg>
       </button>
     </div>
+    <div id="pace" hidden></div>
     <div class="bar-group">
       <button type="button" id="timer" class="led-display" hidden title="Tap: pause/resume · Double-tap: reset" aria-label="Timer"></button>
       <div id="clock" class="led-display" hidden aria-label="Clock"></div>
@@ -820,7 +826,6 @@
     </div>
   </div>
   <div id="status-strip"><div id="status">Tap word to jump</div></div>
-  <div id="pace" hidden></div>
   <div id="guide" aria-hidden="true"></div>
   <div id="text-stage">
     <div id="text"></div>
@@ -922,10 +927,6 @@
   </div>
 
   <div id="languageHint" class="msg" hidden>Switches by sentence. Use [EN] or [ES] to set the language until the next cue.</div>
-  <label class="trow">
-    <span class="trow-text"><span class="trow-title">Ad-lib mode</span></span>
-    <span class="switch"><input type="checkbox" id="optAdLib"><span class="slider-sw"></span></span>
-  </label>
 
   <div class="sec-title">Alignment</div>
   <div class="seg" role="group" aria-label="Text alignment">
@@ -1099,7 +1100,6 @@
   const defaultPrefs = {
     mood: 'light',
     lang: 'auto',
-    adLib: true,
     size: 40,
     lineHeight: 1.38,
     paraGap: 0.55,
@@ -1350,7 +1350,6 @@
     $('optMirror').checked = !!prefs.mirror;
     $('optStops').checked = !!prefs.showStops;
     $('optRotate').checked = !!prefs.rotateScreen;
-    $('optAdLib').checked = prefs.adLib;
     $('optNotes').checked = prefs.skipNotes;
     $('optPreserve').checked = !!prefs.preserveFormatting;
     $('optFocus').checked = prefs.focus;
@@ -2167,10 +2166,7 @@
 
     const prev = renderedPos;
     pos = clamped;
-    if (!voice) {
-      if (listening && pendingSpeech.length) setStatus('Listening…', 'live');
-      resetMatch();
-    }
+    if (!voice) resetMatch();
     syncLanguage();
 
     if (prev === -1 || force) {
@@ -2439,22 +2435,18 @@
     for (let n = fromIdx; n < spoken.length; n++) {
       const w = spoken[n];
       if (p >= words.length) break;
-      // Hesitations neither start a hold nor interrupt a returning phrase.
+      // Hesitations neither interrupt tracking nor a returning phrase.
       if (w !== words[p] && /^(?:u+m+|u+h+|e+h+|e+m+|m{2,}|hm+)$/.test(w)) continue;
-      // One stray token is common in live dictation. Only enter a hold
-      // after two misses, and only use fuzzy matching at the current word.
-      if (pendingSpeech.length < 2 || !prefs.adLib) {
-        if (w !== words[p] && w === words[p - 1]) continue;
-        if (w === words[p] || (w.length >= 4 && !words.slice(Math.max(0, p - 3), p).includes(w)
-            && similar(words[p], w))) {
-          p++;
-          state.locked = n + 1;
-          pendingSpeech = [];
-          continue;
-        }
+      // Match the current word immediately, allowing fuzzy match for longer words.
+      if (w !== words[p] && w === words[p - 1]) continue;
+      if (w === words[p] || (w.length >= 4 && !words.slice(Math.max(0, p - 3), p).includes(w)
+          && similar(words[p], w))) {
+        p++;
+        state.locked = n + 1;
+        pendingSpeech = [];
+        continue;
       }
-      // Carry evidence across recognition results. One common word is never
-      // enough to leave an aside or jump to a later occurrence.
+      // Carry evidence across recognition results to recover across skipped words.
       pendingSpeech.push(w);
       if (pendingSpeech.length > 6) pendingSpeech.shift();
       let needed = Math.min(3, words.length - p);
@@ -2564,7 +2556,7 @@
       measureVoice(true);
       resultSeen.clear();
       restartDelay = 250;
-      setStatus(prefs.adLib && pendingSpeech.length >= 2 ? 'Ad-lib · Holding place' : `Listening (${langName})…`, 'live');
+      setStatus(`Listening (${langName})…`, 'live');
       if (!switching && prefs.showTimer && !timerRunning) startTimer();
     };
 
@@ -2605,8 +2597,7 @@
       if (latestWords && latestWords.length) {
         hearing(true);
         const prefix = prefs.lang === 'bilingual' ? activeLang.slice(0,2).toUpperCase() + ' · ' : '';
-        setStatus(prefix + (prefs.adLib && pendingSpeech.length >= 2
-          ? 'Ad-lib · Holding place' : 'Heard: ' + latestWords.slice(-6).join(' ')), 'live');
+        setStatus(prefix + 'Heard: ' + latestWords.slice(-6).join(' '), 'live');
       }
       if (changed && newPos > pos) {
         manualScrollUntil = 0;
@@ -2947,12 +2938,6 @@
     prefs.rotateScreen = e.target.checked;
     persistPrefs();
     requestAnimationFrame(() => scrollToPos(pos, false));
-  };
-  $('optAdLib').onchange = e => {
-    prefs.adLib = e.target.checked;
-    resetMatch();
-    persistPrefs();
-    if (listening) setStatus('Listening…', 'live');
   };
   $('optNotes').onchange = e => {
     const offset = Number(spans[pos]?.dataset.offset ?? currentText.length);
