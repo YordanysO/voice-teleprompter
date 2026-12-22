@@ -253,6 +253,18 @@
   }
   .lang-badge strong{color:var(--text)}
 
+  #editTools{margin-bottom:6px}
+  .toolRow{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+  .toolRow button{flex:1;max-width:48px;min-width:36px;min-height:44px;font-size:17px;
+    padding:0;border:0;border-radius:9px;background:transparent;color:var(--text)}
+  .toolRow button:is(:hover,[aria-pressed=true],[aria-expanded=true]){background:var(--surface2);color:var(--accent)}
+  #colors{border-top:1px solid var(--border)}
+  #colors i{width:22px;height:22px;border-radius:50%;border:1px solid #0002}
+  #pace{position:fixed;bottom:calc(10px + var(--sab));left:50%;transform:translateX(-50%);
+    font-size:13px;line-height:1.4;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;
+    z-index:19;color:var(--bar-fg);background:var(--bar-bg);backdrop-filter:blur(12px);
+    padding:7px 14px;border:1px solid var(--bar-border);border-radius:99px;pointer-events:none}
+  #pace.late{color:var(--danger)}
   #paste:empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
   #paste{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;
     height:34dvh;min-height:190px;resize:vertical;line-height:1.52;
@@ -427,6 +439,12 @@
   #text span.w{cursor:pointer;border-radius:3px}
   body.smooth #text span.w{transition:color .14s ease,text-decoration-color .14s ease,opacity .14s ease}
   #text span.done{opacity:.38}
+  body.focus #status:not(.err){display:none}
+  body.focus #text .w{opacity:.30}
+  body.focus #text .w[data-near]{opacity:.65}
+  body.focus #text .w[data-line],body.focus #text .cur{opacity:1}
+  body.focus #text .done[data-line]{opacity:.72}
+  body.focus #mic.hearing::after{animation:none}
   body.highlight-active #text span.cur{
     opacity:1;
     color:var(--orange);
@@ -435,6 +453,7 @@
     text-decoration-thickness:0.09em;
     text-underline-offset:0.12em;
   }
+  #paste mark{background:transparent}
   #text mark,#paste mark{color:#191919;border-radius:.08em}
   body.highlight-active #text .cur mark{box-shadow:0 2px 0 var(--orange)}
   #text span.heading{color:var(--accent);font-weight:700;font-size:.78em;opacity:.92}
@@ -448,6 +467,22 @@
     position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:25;transition:width .18s linear;
   }
 
+  #navigation{
+    width:min(420px,94vw);max-height:82dvh;margin:auto;padding:0 16px 18px;
+    background:var(--sheet-bg);color:var(--text);border:1px solid var(--sheet-border);
+    border-radius:20px;box-shadow:var(--shadow);overscroll-behavior:contain;
+  }
+  #navigation::backdrop{background:rgba(0,0,0,.42)}
+  #markForm,.markRow{display:flex;gap:6px;align-items:center}
+  #markForm{margin-top:12px}
+  #markName{min-width:0}
+  #navigation .jump{display:flex;width:100%;justify-content:space-between;text-align:left;
+    border:0;background:transparent;padding:10px;font-size:15px;white-space:normal}
+  .jump span{overflow-wrap:anywhere}
+  .jump small{color:var(--muted);font-variant-numeric:tabular-nums}
+  #navigation .jump[aria-current]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);font-weight:650}
+  #navError:empty{display:none}
+  @media(max-width:380px){#bar #mic{padding:0;width:44px}}
   /* Settings Sheet */
   #backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30}
   #sheet{
@@ -655,6 +690,28 @@
       </div>
     </div>
 
+    <div id="editTools" role="group" aria-label="Text formatting">
+      <div class="toolRow">
+        <button data-edit="bold" aria-pressed="false" aria-label="Bold" title="Bold"><b>B</b></button>
+        <button data-edit="italic" aria-pressed="false" aria-label="Italic" title="Italic"><i>I</i></button>
+        <button data-edit="underline" aria-pressed="false" aria-label="Underline" title="Underline"><u>U</u></button>
+        <button id="colorBtn" data-edit="colors" aria-expanded="false" aria-label="Highlight" title="Highlight">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 15l4 4L21 6l-4-4zM8 11l5 5M4 15l-2 4h6"/><path d="M2 22h20" stroke="#ebba13" stroke-width="3"/></svg>
+        </button>
+        <button data-edit="heading" aria-label="Toggle chapter heading" title="Toggle chapter heading"><b>H</b></button>
+        <button data-edit="undo" aria-label="Undo" title="Undo">↶</button>
+        <button data-edit="redo" aria-label="Redo" title="Redo">↷</button>
+      </div>
+      <div id="colors" class="toolRow" hidden>
+        <button data-color="#ffeb58" aria-label="Yellow"><i style="background:#ffeb58"></i></button>
+        <button data-color="#a2efae" aria-label="Green"><i style="background:#a2efae"></i></button>
+        <button data-color="#8fe6ff" aria-label="Blue"><i style="background:#8fe6ff"></i></button>
+        <button data-color="#ffb9d9" aria-label="Pink"><i style="background:#ffb9d9"></i></button>
+        <button data-color="#ffbf79" aria-label="Orange"><i style="background:#ffbf79"></i></button>
+        <button data-color="transparent" aria-label="Remove highlight" title="Remove highlight">⊘</button>
+        <button data-edit="removeFormat" aria-label="Clear formatting" title="Clear formatting">Tₓ</button>
+      </div>
+    </div>
     <div id="paste" class="field" contenteditable="true" role="textbox" aria-label="Script" aria-multiline="true" data-placeholder="Paste script here…"></div>
     <div id="setupMsg" class="msg"></div>
 
@@ -699,6 +756,9 @@
         </svg>
         <span id="mic-label" class="hide-xs">Listen</span>
       </button>
+      <button id="navBtn" class="icon ghost" aria-label="Chapters and bookmarks" title="Chapters and bookmarks" aria-haspopup="dialog">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z"/></svg>
+      </button>
     </div>
     <div class="bar-group">
       <button type="button" id="timer" class="led-display" hidden title="Tap: pause/resume · Double-tap: reset" aria-label="Timer"></button>
@@ -712,6 +772,7 @@
     </div>
   </div>
   <div id="status-strip"><div id="status">Tap word to jump</div></div>
+  <div id="pace" hidden></div>
   <div id="guide" aria-hidden="true"></div>
   <div id="text-stage">
     <div id="text"></div>
@@ -729,6 +790,21 @@
   </div>
 </div>
 
+<dialog id="navigation" aria-labelledby="navTitle">
+  <div class="sheet-head"><h3 id="navTitle">Chapters &amp; bookmarks</h3>
+    <button id="navClose" class="sheet-close" aria-label="Close navigation" autofocus>✕</button>
+  </div>
+  <form id="markForm">
+    <input class="field" id="markName" aria-label="Bookmark name" maxlength="80" autocomplete="off">
+    <button id="addMark" class="primary">Add</button>
+  </form>
+  <div id="navError" class="msg err" role="alert"></div>
+  <div id="marksTitle" class="sec-title">Bookmarks</div>
+  <div id="marks"></div>
+  <div class="sec-title">Chapters</div>
+  <div id="chapters"></div>
+  <div id="chapterHint" class="sheet-note">Use Word headings or start a line with # and a space.</div>
+</dialog>
 <div id="backdrop" hidden></div>
 <div id="sheet" hidden role="dialog" aria-label="Teleprompter settings">
   <div class="sheet-head">
@@ -842,6 +918,11 @@
       <span class="switch"><input type="checkbox" id="optSmooth"><span class="slider-sw"></span></span>
     </label>
     <label class="trow">
+      <span class="trow-text"><span class="trow-title">Focus mode</span></span>
+      <span class="switch"><input type="checkbox" id="optFocus"><span class="slider-sw"></span></span>
+    </label>
+    <div id="focusHint" class="sheet-note" hidden>For calls and alerts, turn on Do Not Disturb in Control Center.</div>
+    <label class="trow">
       <span class="trow-text"><span class="trow-title">Active Word</span></span>
       <span class="switch"><input type="checkbox" id="optHighlight"><span class="slider-sw"></span></span>
     </label>
@@ -852,6 +933,10 @@
     <label class="trow">
       <span class="trow-text"><span class="trow-title">Timer</span></span>
       <span class="switch"><input type="checkbox" id="optTimer"><span class="slider-sw"></span></span>
+    </label>
+    <label class="trow">
+      <span class="trow-text"><span class="trow-title">Live WPM &amp; pace</span></span>
+      <span class="switch"><input type="checkbox" id="optPace"><span class="slider-sw"></span></span>
     </label>
     <div id="timerOpts" class="timer-opts" hidden>
       <div class="two-grid">
@@ -983,6 +1068,8 @@
     highlightActive: true,
     showClock: false,
     showTimer: false,
+    showPace: false,
+    focus: false,
     timerMode: 'up',
     timerMinutes: 30,
     fgColor: MOODS.light.fg,
@@ -1022,6 +1109,7 @@
 
   // Clock & Timer state
   let timerRunning = false;
+  let timerScript = null;
   let timerElapsed = 0;
   let timerLastTick = 0;
   let timerInterval = null;
@@ -1216,9 +1304,14 @@
     $('optAdLib').checked = prefs.adLib;
     $('optNotes').checked = prefs.skipNotes;
     $('optPreserve').checked = !!prefs.preserveFormatting;
+    $('optFocus').checked = prefs.focus;
+    $('focusHint').hidden = !prefs.focus;
+    document.body.classList.toggle('focus', prefs.focus);
+    updateFocus();
     $('optSmooth').checked = !!prefs.smoothAnimations;
     $('optHighlight').checked = !!prefs.highlightActive;
     $('optClock').checked = !!prefs.showClock;
+    $('optPace').checked = prefs.showPace;
     $('optTimer').checked = !!prefs.showTimer;
     $('clock').hidden = !prefs.showClock;
     $('timer').hidden = !prefs.showTimer;
@@ -1284,6 +1377,7 @@
     const item = {
       id: existingId || genId(),
       title: (title || '').trim() || deriveTitle(cleanText),
+      marks: editedMarks(library.find(s => s.id === existingId), cleanText),
       text: cleanText, formats, wordCount, skipNotes: prefs.skipNotes,
       pos: Math.min(wordPos, wordCount),
       updatedAt: Date.now()
@@ -1445,6 +1539,11 @@
       const block = /^(P|DIV|LI|H[1-6]|TR|BLOCKQUOTE|PRE)$/.test(tag);
       const gap = tag === 'P' ? 2 : 1;
       if (block && text) pending = Math.max(pending, gap);
+      if (/^H[1-6]$/.test(tag) && node.textContent.trim() && !/^\s*#{1,6}\s/.test(node.textContent)) {
+        if (pending && text) text += '\n'.repeat(pending);
+        pending = 0;
+        text += '#'.repeat(Number(tag[1])) + ' ';
+      }
       if (tag === 'TD' && node.previousElementSibling) text += '\t';
       const next = {...style};
       if (/^(B|STRONG|H[1-6])$/.test(tag)) next.bold = true;
@@ -1452,7 +1551,7 @@
       if (/^(I|EM)$/.test(tag) || css.fontStyle === 'italic') next.italic = true;
       if (tag === 'U' || css.textDecorationLine.includes('underline')) next.underline = true;
       const color = css.backgroundColor;
-      if (tag === 'MARK') next.color = color || '#ffeb58';
+      if (tag === 'MARK' && root !== pasteEl) next.color = color || '#ffeb58';
       if (color && !/^(transparent|white|rgb\(255, 255, 255\)|rgba\(.*?, 0\))$/.test(color)) next.color = color;
       for (const child of node.childNodes) visit(child, next);
       if (block) pending = Math.max(pending, gap);
@@ -1508,7 +1607,9 @@
 
   function setEditor(doc) {
     const editor = $('paste');
+    editorRange = null;
     editor.replaceChildren();
+    for (const btn of tools.querySelectorAll('[aria-pressed]')) btn.setAttribute('aria-pressed','false');
     writer(doc)(editor);
     editor.scrollTop = 0;
   }
@@ -1690,6 +1791,11 @@
 
   function buildScript(text) {
     currentText = text;
+    chapters = [];
+    const numbered = new Map();
+    for (const m of text.matchAll(/^[ \t]*(?:chapter|cap[ií]tulo)[ \t]+(?:\d+|[ivxlcdm]+)\b[^\n]*/gim)) {
+      numbered.set(m.index + m[0].length - m[0].trimStart().length, m[0].trim());
+    }
     const container = $('text');
     const paint = writer({text, formats: prefs.preserveFormatting ? getActiveScript()?.formats : []});
     words = [];
@@ -1728,12 +1834,14 @@
         el.className = type;
         el.dataset.offset = start;
         if (type === 'word') {
+          if (numbered.has(start)) chapters.push({name:numbered.get(start), index:words.length});
           el.className = 'w';
           el.dataset.i = words.length;
           words.push(norm(value));
           spans.push(el);
         }
         paint(el, type === 'heading' ? start + value.match(/^\s*#+\s+/)[0].length : start, end);
+        if (type === 'heading') chapters.push({name:el.textContent.trim(), index:words.length});
         parent.append(el);
       }
     }
@@ -1746,7 +1854,31 @@
   function getScrollTop() { return prefs.rotateScreen ? $('text-stage').scrollTop : window.scrollY; }
   function getViewportSize() { return prefs.rotateScreen ? $('text-stage').clientHeight : window.innerHeight; }
 
+  let focusedWords = [];
+  function updateFocus() {
+    for (const el of focusedWords) {
+      el.removeAttribute('data-line');
+      el.removeAttribute('data-near');
+    }
+    focusedWords = [];
+    if (!prefs.focus || !spans.length || $('prompter').hidden) return;
+    const index = Math.min(pos, spans.length - 1);
+    const center = spans[index].offsetTop;
+    const height = prefs.size * prefs.lineHeight;
+    for (const direction of [-1, 1]) {
+      for (let i = direction < 0 ? index - 1 : index; spans[i]; i += direction) {
+        const distance = Math.abs(spans[i].offsetTop - center);
+        if (distance > height * 1.35) break;
+        focusedWords.push(spans[i]);
+      }
+    }
+    for (const el of focusedWords) {
+      el.toggleAttribute(Math.abs(el.offsetTop - center) < height * .45 ? 'data-line' : 'data-near', true);
+    }
+  }
+
   function updateProgressUI() {
+    updatePace();
     const total = words.length;
     if (!total) { $('prog').textContent = '0%'; $('progress-bar').style.width = '0%'; return; }
     const pct = Math.min(100, Math.round((pos / total) * 100));
@@ -1800,17 +1932,23 @@
       }
     }
     renderedPos = pos;
+    updateFocus();
     updateProgressUI();
     scheduleSavePos();
 
     if (scroll && Date.now() >= manualScrollUntil) {
-      scrollToPos(pos, smooth);
+      scrollToPos(pos, scrolling ? false : smooth);
+      if (scrolling) scrollAnchor = {index:pos, top:scrollYAcc};
     }
   }
 
   let pendingItem = null;
 
   function launchScript(item, startAt) {
+    micMs = 0;
+    samples = [];
+    if (!startAt || timerScript !== item.id) resetTimer();
+    timerScript = item.id;
     selectScript(item.id);
     setSetupMsg('');
     manualScrollUntil = 0;
@@ -1870,6 +2008,122 @@
     document.body.classList.remove('in-prompter');
     renderLibrary();
   }
+
+  // Store source offsets so spoken-word numbering can change with Skip (notes).
+  function editedMarks(item, text) {
+    if (!item?.marks?.length) return [];
+    const old = item.text;
+    if (old === text) return item.marks;
+    let left = 0, right = old.length;
+    const delta = text.length - old.length;
+    while (left < old.length && old[left] === text[left]) left++;
+    while (right > left && right + delta > left && old[right-1] === text[right+delta-1]) right--;
+    return item.marks.map(mark => {
+      let offset = mark.offset;
+      if (offset >= right) offset += delta;
+      else if (offset >= left) {
+        // Several edits may surround a bookmark. Prefer unique nearby text.
+        const anchor = old.slice(offset, offset + 48);
+        const match = text.indexOf(anchor);
+        offset = match >= 0 && match === text.lastIndexOf(anchor) ? match : left;
+      }
+      return {...mark, offset};
+    });
+  }
+
+  const navigation = $('navigation');
+  let chapters = [];
+  let scrollAnchor = null;
+  function markIndex(offset) {
+    const i = spans.findIndex(el => Number(el.dataset.offset) >= offset);
+    return i < 0 ? spans.length - 1 : i;
+  }
+  function jumpTo(index) {
+    navigation.close();
+    manualScrollUntil = 0;
+    setPos(index, {smooth:false, force:true});
+    flushPosition();
+  }
+  function saveMarks(marks) {
+    const item = getActiveScript();
+    const next = library.map(s => s === item ? {...s, marks} : s);
+    if (!saveJSON(KEY_LIB, next)) {
+      $('navError').textContent = 'Could not save bookmarks. Check device storage.';
+      return;
+    }
+    library = next;
+    renderNavigation();
+  }
+  function jumpButton(label, index, current) {
+    const button = document.createElement('button');
+    button.className = 'jump';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const progress = document.createElement('small');
+    progress.textContent = Math.round(100 * index / words.length) + '%';
+    button.append(name, progress);
+    if (current) button.setAttribute('aria-current', 'location');
+    button.onclick = () => jumpTo(index);
+    return button;
+  }
+  function renderNavigation() {
+    const item = getActiveScript();
+    const here = Math.min(pos, spans.length - 1);
+    const marks = item.marks || [];
+    const current = marks.find(m => markIndex(m.offset) === here);
+    $('navError').textContent = '';
+    $('markName').value = current?.name || '';
+    $('markName').placeholder = here < 0 ? 'No spoken words' :
+      spans.slice(here, here + 5).map(el => el.textContent).join(' ');
+    $('addMark').textContent = current ? 'Update' : 'Add';
+    $('markName').disabled = $('addMark').disabled = here < 0;
+    $('markForm').onsubmit = e => {
+      e.preventDefault();
+      if (here < 0) return;
+      const name = $('markName').value.trim() || $('markName').placeholder.slice(0, 80);
+      const offset = Number(spans[here].dataset.offset);
+      saveMarks([...marks.filter(m => m !== current), {offset, name}].sort((a,b) => a.offset-b.offset));
+      $('addMark').focus();
+    };
+    $('marks').replaceChildren();
+    $('marksTitle').hidden = !marks.length;
+    for (const mark of marks) {
+      const row = document.createElement('div');
+      row.className = 'markRow';
+      const remove = document.createElement('button');
+      remove.className = 'icon ghost remove';
+      remove.setAttribute('aria-label', 'Remove bookmark ' + mark.name);
+      remove.innerHTML = SVG_TRASH;
+      remove.onclick = () => {
+        if (confirm('Remove bookmark “' + mark.name + '”?')) saveMarks(marks.filter(m => m !== mark));
+      };
+      const index = markIndex(mark.offset);
+      const jump = jumpButton(mark.name, index, index === here);
+      jump.disabled = index < 0;
+      row.append(jump, remove);
+      $('marks').append(row);
+    }
+    $('chapters').replaceChildren();
+    const entries = chapters.filter(c => c.index < spans.length);
+    if (spans.length && entries[0]?.index !== 0) entries.unshift({name:'Beginning',index:0});
+    $('chapterHint').hidden = !!chapters.length;
+    entries.forEach((chapter,i) => {
+      const active = chapter.index <= here && !(entries[i+1]?.index <= here);
+      $('chapters').append(jumpButton(chapter.name, chapter.index, active));
+    });
+  }
+  $('navBtn').onclick = () => {
+    renderNavigation();
+    navigation.showModal();
+    navigation.scrollTop = 0;
+  };
+  $('navClose').onclick = () => navigation.close();
+  navigation.onclick = e => {
+    if (e.target !== navigation) return;
+    const r = navigation.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) navigation.close();
+  };
+
 
   // Voice tracking
   // Language follows the script, so off-script speech cannot trigger a switch.
@@ -2013,6 +2267,7 @@
     rec.onspeechstart = () => hearing(true);
     rec.onspeechend = () => hearing(false);
     rec.onstart = () => {
+      measureVoice(true);
       resultSeen.clear();
       restartDelay = 250;
       setStatus(prefs.adLib && pendingSpeech.length >= 2 ? 'Ad-lib · Holding place' : `Listening (${langName})…`, 'live');
@@ -2035,6 +2290,12 @@
         // Reconsider only the unconsumed tail when the recognizer corrects
         // an interim result. Never replay words that moved the cursor.
         if (curr.length >= prev.length) {
+          if (curr.length > prev.length) {
+            const time = micTime();
+            samples.push({time, count:curr.length - prev.length});
+            while (samples.length && samples[0].time <= time - 30000) samples.shift();
+            updatePace();
+          }
           let startIdx = prev.length;
           const limit = Math.min(pendingSpeech.length, prev.length);
           let retry = 0;
@@ -2046,7 +2307,7 @@
               break;
             }
           }
-          newPos = advance(curr, startIdx, newPos);
+          if (!navigation.open) newPos = advance(curr, startIdx, newPos);
           changed = true;
         }
         if (res.isFinal) resultSeen.delete(i);
@@ -2090,6 +2351,7 @@
     };
 
     rec.onend = () => {
+      measureVoice(false);
       hearing(false);
       if (!listening) return;
       clearTimeout(restartTimer);
@@ -2121,6 +2383,7 @@
 
   function stopMic() {
     listening = false;
+    measureVoice(false);
     clearTimeout(switchTimeout);
     hearing(false);
     pendingSpeech = [];
@@ -2144,6 +2407,7 @@
     stopMic();
     lastMode = 'scroll';
     scrolling = true;
+    scrollAnchor = null;
     lastFrame = performance.now();
     scrollYAcc = getScrollTop();
     $('autoscroll').classList.add('scrolling');
@@ -2158,6 +2422,10 @@
       const dt = Math.min(0.1, (now - lastFrame) / 1000);
       lastFrame = now;
 
+      if (navigation.open) {
+        scrollRaf = requestAnimationFrame(step);
+        return;
+      }
       if (Date.now() >= manualScrollUntil) {
         const textEl = $('text');
         const vh = getViewportSize();
@@ -2168,7 +2436,10 @@
         getScroller().scrollTo(0, scrollYAcc);
 
         const frac = Math.min(1, Math.max(0, scrollYAcc / totalScrollable));
-        const estPos = Math.min(words.length - 1, Math.floor(frac * words.length));
+        const estimate = scrollAnchor
+          ? scrollAnchor.index + (scrollYAcc - scrollAnchor.top) * words.length / totalScrollable
+          : frac * words.length;
+        const estPos = Math.min(words.length - 1, Math.max(0, Math.floor(estimate)));
         if (estPos !== pos) setPos(estPos, { scroll: false });
 
         const maxScroll = (prefs.rotateScreen ? $('text-stage').scrollHeight : document.documentElement.scrollHeight) - vh;
@@ -2179,6 +2450,7 @@
           return;
         }
       } else {
+        scrollAnchor = null;
         scrollYAcc = getScrollTop();
       }
       scrollRaf = requestAnimationFrame(step);
@@ -2208,6 +2480,55 @@
   };
 
   const pasteEl = $('paste');
+  const tools = $('editTools');
+  let editorRange;
+  function syncToolbar() {
+    const selection = window.getSelection();
+    if (!selection.rangeCount || !pasteEl.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
+    editorRange = selection.getRangeAt(0).cloneRange();
+    for (const btn of tools.querySelectorAll('[aria-pressed]')) {
+      btn.setAttribute('aria-pressed', String(document.queryCommandState(btn.dataset.edit)));
+    }
+  }
+  document.addEventListener('selectionchange', syncToolbar);
+  tools.onmousedown = e => { if (e.target.closest('button')) e.preventDefault(); };
+  tools.onclick = e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const cmd = btn.dataset.edit;
+    const palette = $('colors');
+    if (cmd === 'colors') {
+      palette.hidden = !palette.hidden;
+      btn.setAttribute('aria-expanded', String(!palette.hidden));
+      return;
+    }
+    palette.hidden = true;
+    $('colorBtn').setAttribute('aria-expanded','false');
+    pasteEl.focus({preventScroll:true});
+    const selection = window.getSelection();
+    if (editorRange && pasteEl.contains(editorRange.commonAncestorContainer)) {
+      selection.removeAllRanges();
+      selection.addRange(editorRange);
+    }
+    if (cmd === 'heading') {
+      // Use the same plain-text heading syntax as imported scripts.
+      selection.collapseToStart();
+      selection.modify('move','backward','paragraphboundary');
+      const beginning = selection.getRangeAt(0).cloneRange();
+      selection.modify('extend','forward','paragraphboundary');
+      const prefix = selection.toString().match(/^#{1,6}[ \t]+/)?.[0];
+      selection.removeAllRanges();
+      selection.addRange(beginning);
+      if (prefix) {
+        for (let i = 0; i < prefix.length; i++) selection.modify('extend','forward','character');
+        document.execCommand('delete');
+      } else document.execCommand('insertText',false,'# ');
+    } else if (btn.dataset.color) {
+      document.execCommand('hiliteColor',false,btn.dataset.color);
+    } else if (cmd) document.execCommand(cmd);
+    syncToolbar();
+    updateLangBadge();
+  };
   pasteEl.addEventListener('paste', e => {
     const data = e.clipboardData;
     if (!data) return;
@@ -2318,9 +2639,11 @@
       setPos(keep, { scroll: true, smooth: false, force: true });
     }
   };
+  $('optFocus').onchange = e => { prefs.focus = e.target.checked; persistPrefs(); };
   $('optSmooth').onchange = e => { prefs.smoothAnimations = e.target.checked; persistPrefs(); };
   $('optHighlight').onchange = e => { prefs.highlightActive = e.target.checked; persistPrefs(); };
   $('optClock').onchange = e => { prefs.showClock = e.target.checked; persistPrefs(); };
+  $('optPace').onchange = e => { prefs.showPace = e.target.checked; persistPrefs(); };
   $('optTimer').onchange = e => {
     prefs.showTimer = e.target.checked;
     if (!prefs.showTimer) pauseTimer();
@@ -2397,19 +2720,21 @@
   });
 
   // Yield auto-follow briefly when user scrolls manually
-  const yieldScroll = () => { manualScrollUntil = Date.now() + 2500; };
+  const yieldScroll = () => { if (!navigation.open) manualScrollUntil = Date.now() + 2500; };
   window.addEventListener('touchmove', yieldScroll, { passive: true });
   window.addEventListener('wheel', yieldScroll, { passive: true });
   $('text-stage').addEventListener('touchmove', yieldScroll, { passive: true });
   $('text-stage').addEventListener('wheel', yieldScroll, { passive: true });
 
   window.addEventListener('resize', () => {
+    updateFocus();
     if (!$('prompter').hidden) scrollToPos(pos, false);
   });
 
   // Keyboard shortcuts
   window.addEventListener('keydown', e => {
     if ($('prompter').hidden) return;
+    if (navigation.open) return;
     if (e.target.isContentEditable || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
     if (e.code === 'Space') {
       e.preventDefault();
@@ -2468,6 +2793,41 @@
     return `<svg viewBox="0 0 ${Math.max(10, x + 2)} 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${body}</svg>`;
   }
 
+  // Rolling recognition time excludes stopped mics and language restarts.
+  let micMs = 0, micSince = null, samples = [], paceInterval;
+  function micTime() {
+    return micMs + (micSince === null ? 0 : Math.max(0, Date.now() - micSince));
+  }
+  function measureVoice(on) {
+    micMs = micTime();
+    micSince = on ? Date.now() : null;
+    clearInterval(paceInterval);
+    if (on) paceInterval = setInterval(updatePace, 1000);
+    updatePace();
+  }
+  function updatePace() {
+    const el = $('pace');
+    el.hidden = !prefs.showPace;
+    if (el.hidden) return;
+    const ms = micTime();
+    while (samples.length && samples[0].time <= ms - 30000) samples.shift();
+    const heard = samples.reduce((sum, sample) => sum + sample.count, 0);
+    const rate = ms >= 5000 ? Math.round(heard * 60000 / Math.min(ms, 30000)) : null;
+    const remaining = Math.max(0, words.length - pos);
+    const seconds = Math.round(remaining * 60 / ((!scrolling && rate) || prefs.wpm));
+    const speed = scrolling ? prefs.wpm + ' WPM set' : (rate ?? '—') + ' WPM';
+    let estimate = '~' + fmtMMSS(seconds) + ' left';
+    let behind = false;
+    if (prefs.showTimer && prefs.timerMode === 'down') {
+      const slack = Math.round(prefs.timerMinutes * 60 - timerElapsed - seconds);
+      behind = slack < -5;
+      estimate = Math.abs(slack) <= 5 ? 'On time' :
+        fmtMMSS(Math.abs(slack)) + (behind ? ' behind' : ' ahead');
+    }
+    el.classList.toggle('late', behind);
+    el.textContent = speed + ' · ' + estimate;
+  }
+
   // Clock & Timer helpers
   function fmtMMSS(totalSec) {
     const neg = totalSec < 0;
@@ -2493,6 +2853,7 @@
     }
   }
   function updateTimerUI() {
+    updatePace();
     const el = $('timer');
     if (!el) return;
     let displaySec = timerElapsed;

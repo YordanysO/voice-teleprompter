@@ -1,4 +1,4 @@
-const CACHE = 'vt-cache-v5';
+const CACHE = 'vt-cache-v6';
 const ASSETS = [
   './',
   './index.html',
