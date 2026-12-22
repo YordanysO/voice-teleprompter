@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slides computer</title>
+<link rel="icon" href="favicon.png">
+<style>
+  :root{color-scheme:light dark}
+  body{font:17px/1.5 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 20px}
+  #code{font:700 38px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.08em;user-select:all}
+  button,select{font:inherit;padding:10px 14px;min-height:44px;max-width:100%}
+  li{margin:14px 0}
+  #state{font-weight:700}
+</style>
+</head>
+<body>
+<h1>Slides computer</h1>
+<p>Keep this tab open while you teach.</p>
+<ol>
+  <li>On the iPad, open Settings, turn on Slide cues and enter this code:<div id="code"></div></li>
+  <li><button id="connect">Connect MIDI</button></li>
+  <li><label>Send MIDI to <select id="output" disabled></select></label></li>
+  <li>In Presenter, open Settings, then MIDI. Set MIDI In to the same connection and check these notes: Change Service Item 17, Change Slide 19, Previous Slide 5, Next Slide 6.</li>
+  <li><button id="test" disabled>Test next slide</button> <button id="testJump" disabled>Test jump to slide 1</button></li>
+</ol>
+<p id="state" role="status">Not connected.</p>
+<p id="last"></p>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const RELAY = 'https://slide-relay.yordanyso.workers.dev'; // Same address as in index.html.
+  const NOTES = {next:6, back:5, item:17, slide:19}; // As set in Presenter.
+  const KEY_CODE = 'vt.slides.code', KEY_OUT = 'vt.slides.output';
+  // No 0/O or 1/I. Whoever knows the code can change slides, so it is random.
+  const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = localStorage.getItem(KEY_CODE);
+  if (!code) {
+    code = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => ALPHABET[b % 32]).join('');
+    localStorage.setItem(KEY_CODE, code);
+  }
+  $('code').textContent = code;
+
+  let midi, online = false;
+  const output = () => midi?.outputs.get($('output').value);
+
+  function show() {
+    const ready = output()?.state === 'connected';
+    $('test').disabled = $('testJump').disabled = !ready;
+    $('state').textContent = !ready ? 'No MIDI connection. Turn one on in Audio MIDI Setup.' :
+      online ? 'Ready.' : 'Reconnecting to the internet…';
+  }
+  function listOutputs() {
+    const saved = localStorage.getItem(KEY_OUT);
+    $('output').replaceChildren(...Array.from(midi.outputs.values(), o => new Option(o.name, o.id, false, o.id === saved)));
+    $('output').disabled = !midi.outputs.size;
+    show();
+  }
+  function run(commands, source) {
+    const out = output();
+    const time = new Date().toLocaleTimeString();
+    if (out?.state !== 'connected') {
+      $('last').textContent = `${time}: slide missed, no MIDI connection.`;
+      return;
+    }
+    commands.split(' ').forEach((command, i) => {
+      // Presenter reads the item or slide number from the velocity.
+      const number = command.match(/\d+/)?.[0];
+      const note = NOTES[number ? (command.startsWith('item') ? 'item' : 'slide') : command];
+      // Leave Presenter time to open an item before choosing its slide.
+      const at = performance.now() + i * 300;
+      out.send([0x90, note, number ? Number(number) : 127], at);
+      out.send([0x80, note, 0], at + 100);
+    });
+    $('last').textContent = `${time}: ${commands} (${source}).`;
+  }
+  function listen() {
+    const socket = new WebSocket(`${RELAY.replace('http', 'ws')}/${code}`);
+    // A dead network can leave a socket looking open, so expect an answer to each ping.
+    let waiting = false, closed = false;
+    const ping = setInterval(() => {
+      if (waiting) return lost();
+      if (socket.readyState !== WebSocket.OPEN) return;
+      waiting = true;
+      socket.send('ping');
+    }, 15000);
+    function lost() {
+      if (closed) return;
+      closed = true;
+      clearInterval(ping);
+      socket.onmessage = null;
+      socket.close();
+      online = false;
+      show();
+      setTimeout(listen, 2000);
+    }
+    socket.onopen = () => { online = true; show(); };
+    socket.onmessage = e => { waiting = false; if (e.data !== 'pong') run(e.data, 'iPad'); };
+    socket.onclose = lost;
+  }
+
+  $('output').onchange = () => { localStorage.setItem(KEY_OUT, $('output').value); show(); };
+  $('test').onclick = () => run('next', 'test');
+  $('testJump').onclick = () => run('1', 'test');
+  $('connect').onclick = async () => {
+    if (!navigator.requestMIDIAccess) {
+      $('state').textContent = 'This browser cannot send MIDI. Use Chrome.';
+      return;
+    }
+    $('connect').disabled = true;
+    try { midi = await navigator.requestMIDIAccess(); }
+    catch {
+      $('connect').disabled = false;
+      $('state').textContent = 'MIDI blocked. Allow MIDI for this page in Chrome.';
+      return;
+    }
+    midi.onstatechange = listOutputs;
+    listOutputs();
+    // Two open tabs would each advance the slide.
+    navigator.locks.request('vt-slides', {ifAvailable:true}, lock => {
+      if (!lock) {
+        midi.onstatechange = null;
+        $('test').disabled = $('testJump').disabled = true;
+        $('state').textContent = 'Already connected in another tab. Close this one.';
+        return;
+      }
+      listen();
+      return new Promise(() => {});
+    });
+  };
+})();
+</script>
+</body>
+</html>
