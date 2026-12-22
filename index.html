@@ -303,6 +303,13 @@
   }
   #bar button{background:transparent;border-color:var(--bar-border);color:var(--bar-fg)}
   #bar button.ghost{border-color:transparent}
+  #mic {position:relative}
+  #mic.hearing::after {
+    content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;
+    border-radius:50%;background:#fff;animation:heard .85s ease-out infinite;
+  }
+  @keyframes heard {from{box-shadow:0 0 0 0 #ffffffbb}to{box-shadow:0 0 0 5px #ffffff00}}
+  @media(prefers-reduced-motion:reduce){#mic.hearing::after{animation:none}}
   #bar button.on{background:var(--danger);border-color:var(--danger);color:#fff}
   #bar button.scrolling{background:var(--ok);border-color:var(--ok);color:#fff}
   .bar-group{display:flex;align-items:center;gap:6px;min-width:0}
@@ -779,6 +786,7 @@
     <label for="lang">Language</label>
     <select id="lang">
       <option value="auto">Auto</option>
+      <option value="bilingual">English + Español</option>
       <option value="en-US">English (US)</option>
       <option value="en-GB">English (UK)</option>
       <option value="es-US">Español (US)</option>
@@ -788,6 +796,12 @@
       <option value="pt-BR">Português (Brasil)</option>
     </select>
   </div>
+
+  <div id="languageHint" class="msg" hidden>Switches by sentence. Use [EN] or [ES] to set the language until the next cue.</div>
+  <label class="trow">
+    <span class="trow-text"><span class="trow-title">Ad-lib mode</span></span>
+    <span class="switch"><input type="checkbox" id="optAdLib"><span class="slider-sw"></span></span>
+  </label>
 
   <div class="sec-title">Alignment</div>
   <div class="seg" role="group" aria-label="Text alignment">
@@ -939,6 +953,7 @@
 
   const LANG_LABELS = {
     'auto': 'Auto',
+    'bilingual': 'EN + ES',
     'en-US': 'English (US)',
     'en-GB': 'English (UK)',
     'es-US': 'Español (US)',
@@ -951,6 +966,7 @@
   const defaultPrefs = {
     mood: 'light',
     lang: 'auto',
+    adLib: true,
     size: 40,
     lineHeight: 1.38,
     paraGap: 0.55,
@@ -1091,6 +1107,7 @@
   }
 
   function resolveLang(text) {
+    if (prefs.lang === 'bilingual') return text === currentText ? (passageLanguages[pos] || 'en-US') : 'bilingual';
     if (prefs.lang && prefs.lang !== 'auto') return prefs.lang;
     return detectLanguage(text || $('paste').innerText || currentText);
   }
@@ -1196,6 +1213,7 @@
     $('optMirror').checked = !!prefs.mirror;
     $('optStops').checked = !!prefs.showStops;
     $('optRotate').checked = !!prefs.rotateScreen;
+    $('optAdLib').checked = prefs.adLib;
     $('optNotes').checked = prefs.skipNotes;
     $('optPreserve').checked = !!prefs.preserveFormatting;
     $('optSmooth').checked = !!prefs.smoothAnimations;
@@ -1224,6 +1242,7 @@
     $('wpm').value = prefs.wpm;
     $('wpmVal').textContent = prefs.wpm + ' WPM';
     $('lang').value = prefs.lang;
+    $('languageHint').hidden = prefs.lang !== 'bilingual';
 
     $('fgColor').value = isValidHex(prefs.fgColor) ? prefs.fgColor : '#2b2118';
     $('fgHex').value = prefs.fgColor;
@@ -1571,7 +1590,7 @@
       renderLibrary();
       updateLangBadge();
       const det = resolveLang(text);
-      const langName = det.startsWith('es') ? 'Español' : det.startsWith('fr') ? 'Français' : det.startsWith('pt') ? 'Português' : 'English';
+      const langName = det === 'bilingual' ? 'EN + ES' : det.startsWith('es') ? 'Español' : det.startsWith('fr') ? 'Français' : det.startsWith('pt') ? 'Português' : 'English';
       setSetupMsg(`Loaded "${f.name}" (${countWords(text)} words · ${langName}).`);
     } catch (err) {
       setSetupMsg(err?.message || 'Could not read that file.', true);
@@ -1719,6 +1738,7 @@
       }
     }
     container.replaceChildren(frag);
+    mapLanguages();
   }
 
 
@@ -1755,13 +1775,18 @@
     }
   }
 
-  function setPos(p, { scroll = true, smooth = prefs.smoothAnimations, force = false } = {}) {
+  function setPos(p, { scroll = true, smooth = prefs.smoothAnimations, force = false, voice = false } = {}) {
     if (!spans.length) return;
     const clamped = Math.max(0, Math.min(p, spans.length));
     if (clamped === pos && renderedPos === pos && !force) return;
 
     const prev = renderedPos;
     pos = clamped;
+    if (!voice) {
+      if (listening && pendingSpeech.length) setStatus('Listening…', 'live');
+      pendingSpeech = [];
+    }
+    syncLanguage();
 
     if (prev === -1 || force) {
       for (let i = 0; i < spans.length; i++) {
@@ -1847,36 +1872,99 @@
   }
 
   // Voice tracking
-  function phraseMatch(t, words, start) {
-    for (let j = 0; j < t.length; j++) {
-      if (!similar(words[start + j], t[j])) return false;
+  // Language follows the script, so off-script speech cannot trigger a switch.
+  const languageHints = new Map();
+  for (const w of [...STOP_ES, 'hola','gracias','bienvenidos','vamos','buenos','dias','mundo','dios','amigos','buenas','tardes','y','bien']) languageHints.set(w, -1);
+  for (const w of [...STOP_EN, 'hello','welcome','thanks','thank','good','morning','today','world','god','friends','lets','please']) languageHints.set(w, 1);
+  let passageLanguages = [];
+  function mapLanguages() {
+    passageLanguages = [];
+    let first = 0, count = 0, score = 0, forced = '';
+    function finish() {
+      if (first === count) return;
+      const lang = forced || (score < 0 ? 'es-US' : score > 0 ? 'en-US' : passageLanguages[first - 1]);
+      while (first < count) passageLanguages[first++] = lang;
+      score = 0;
     }
-    return true;
-  }
-
-  // Strictly forward-only matching: never jumps backward, and stays faithful to the next few words.
-  // Only a manual tap/click on a word moves backward or jumps freely.
-  function advance(spoken, fromIdx, words, curPos) {
-    let p = curPos;
-    const len = words.length;
-    for (let n = fromIdx; n < spoken.length; n++) {
-      const w = spoken[n];
-      // A repeated word can only consume an intentional consecutive repeat.
-      if (w === words[p]) { p++; continue; }
-      if (w === words[p - 1]) continue;
-      if (similar(words[p], w)) { p++; continue; }
-      if (words.slice(Math.max(0, p - 3), p).includes(w)) continue;
-
-      // If lost, only jump forward on a 3-word phrase match nearby (never backward)
-      if (n >= 2) {
-        const trigram = spoken.slice(n - 2, n + 1);
-        const maxI = Math.min(p + 30, len - 3);
-        for (let i = p; i <= maxI; i++) {
-          if (phraseMatch(trigram, words, i)) { p = i + 3; break; }
-        }
+    for (const {type, value} of tokens(currentText)) {
+      if (type === 'cue' && /^\[(es|en)\]$/i.test(value)) {
+        finish();
+        forced = value.toLowerCase() === '[es]' ? 'es-US' : 'en-US';
+      } else if (type === 'break') {
+        finish();
+      } else if (type === 'word') {
+        score += languageHints.get(words[count++]) || 0;
+        if (/[¿¡ñáéíóú]/i.test(value)) score -= 2;
+        if (/[.!?…]["'”’)]*$/.test(value)) finish();
       }
     }
-    return Math.max(curPos, p);
+    finish();
+    const fallback = passageLanguages.find(Boolean) || 'en-US';
+    passageLanguages = passageLanguages.map(lang => lang || fallback);
+  }
+
+  let pendingSpeech = [];
+  let hearingTimeout, switchTimeout;
+  function hearing(active) {
+    clearTimeout(hearingTimeout);
+    $('mic').classList.toggle('hearing', active && listening);
+    if (active) hearingTimeout = setTimeout(() => hearing(false), 1400);
+  }
+
+  function syncLanguage() {
+    clearTimeout(switchTimeout);
+    if (!listening || prefs.lang !== 'bilingual' || !passageLanguages[pos] ||
+        rec.lang === passageLanguages[pos]) return;
+    switchTimeout = setTimeout(() => {
+      if (listening && passageLanguages[pos] && rec.lang !== passageLanguages[pos]) startMic(true);
+    }, 80);
+  }
+
+  function advance(spoken, fromIdx, p) {
+    for (const w of spoken.slice(fromIdx)) {
+      if (p >= words.length) break;
+      if (!pendingSpeech.length || !prefs.adLib) {
+        if (w === words[p]) { p++; pendingSpeech = []; continue; }
+        if (w === words[p - 1]) continue;
+      }
+      // Carry evidence across recognition results. One common word is never
+      // enough to leave an aside or jump to a later occurrence.
+      pendingSpeech.push(w);
+      if (pendingSpeech.length > 6) pendingSpeech.shift();
+      let needed = Math.min(3, words.length - p);
+      if (prefs.lang === 'bilingual') {
+        while (needed > 1 && passageLanguages[p + needed - 1] !== passageLanguages[p]) needed--;
+      }
+      if (pendingSpeech.length < needed) continue;
+      const tail = pendingSpeech.slice(-needed);
+      const matches = i => tail.every((word, j) => words[i+j] === word);
+      if (matches(p)) {
+        p += needed;
+        pendingSpeech = [];
+        continue;
+      }
+      // Correct a single long-word transcription error with two exact neighbors.
+      if (needed === 3 && tail.filter((v,j) => v === words[p+j]).length === 2 &&
+          tail.every((v,j) => v === words[p+j] || (v.length >= 5 && similar(v, words[p+j])))) {
+        p += 3;
+        pendingSpeech = [];
+        continue;
+      }
+      if (needed < 3) continue;
+      // Reject ambiguous repeats, including a phrase just spoken.
+      let candidate = -1;
+      for (let i = Math.max(0, p - 12); i <= Math.min(words.length - 3, p + 12); i++) {
+        if (prefs.lang === 'bilingual' && passageLanguages[i] !== passageLanguages[p]) continue;
+        if (!matches(i)) continue;
+        if (i < p || candidate !== -1) { candidate = -1; break; }
+        candidate = i;
+      }
+      if (candidate > p && tail.some(v => v.length >= 4 && !STOP_EN.has(v) && !STOP_ES.has(v))) {
+        p = candidate + 3;
+        pendingSpeech = [];
+      }
+    }
+    return p;
   }
 
   // Wake Lock
@@ -1901,7 +1989,7 @@
   });
 
   // Speech Recognition
-  function startMic() {
+  function startMic(switching = false) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       setStatus('Voice not supported in this browser — use Scroll mode.', 'err');
@@ -1922,11 +2010,13 @@
     rec.interimResults = true;
     rec.lang = activeLang;
 
+    rec.onspeechstart = () => hearing(true);
+    rec.onspeechend = () => hearing(false);
     rec.onstart = () => {
       resultSeen.clear();
       restartDelay = 250;
-      setStatus(`Listening (${langName})…`, 'live');
-      if (prefs.showTimer && !timerRunning) startTimer();
+      setStatus(prefs.adLib && pendingSpeech.length >= 2 ? 'Ad-lib · Holding place' : `Listening (${langName})…`, 'live');
+      if (!switching && prefs.showTimer && !timerRunning) startTimer();
     };
 
     rec.onresult = e => {
@@ -1942,22 +2032,36 @@
         latestWords = curr;
 
         const prev = resultSeen.get(i) || [];
-        // Only advance on newly spoken words (ignore interim rewrites of the same/shorter length)
-        if (curr.length > prev.length) {
-          const startIdx = prev.length;
-          newPos = advance(curr, startIdx, words, newPos);
+        // Reconsider only the unconsumed tail when the recognizer corrects
+        // an interim result. Never replay words that moved the cursor.
+        if (curr.length >= prev.length) {
+          let startIdx = prev.length;
+          const limit = Math.min(pendingSpeech.length, prev.length);
+          let retry = 0;
+          while (retry < limit && pendingSpeech.at(-1-retry) === prev.at(-1-retry)) retry++;
+          for (let k = prev.length - retry; k < prev.length; k++) {
+            if (prev[k] !== curr[k]) {
+              pendingSpeech.length -= prev.length - k;
+              startIdx = k;
+              break;
+            }
+          }
+          newPos = advance(curr, startIdx, newPos);
           changed = true;
         }
         if (res.isFinal) resultSeen.delete(i);
-        else if (curr.length > prev.length) resultSeen.set(i, curr);
+        else if (curr.length >= prev.length) resultSeen.set(i, curr);
       }
 
       if (latestWords && latestWords.length) {
-        setStatus('Heard: ' + latestWords.slice(-6).join(' '), 'live');
+        hearing(true);
+        const prefix = prefs.lang === 'bilingual' ? activeLang.slice(0,2).toUpperCase() + ' · ' : '';
+        setStatus(prefix + (prefs.adLib && pendingSpeech.length >= 2
+          ? 'Ad-lib · Holding place' : 'Heard: ' + latestWords.slice(-6).join(' ')), 'live');
       }
       if (changed && newPos > pos) {
         manualScrollUntil = 0;
-        setPos(newPos, { scroll: true });
+        setPos(newPos, { scroll: true, voice: true });
       }
     };
 
@@ -1967,6 +2071,11 @@
       if (err === 'not-allowed' || err === 'service-not-allowed') {
         stopMic();
         setStatus('Mic blocked. Enable Microphone & Dictation (requires https://).', 'err');
+        return;
+      }
+      if (err === 'language-not-supported') {
+        stopMic();
+        setStatus(langName + ' unavailable. Choose another language.', 'err');
         return;
       }
       if (err === 'audio-capture') {
@@ -1981,6 +2090,7 @@
     };
 
     rec.onend = () => {
+      hearing(false);
       if (!listening) return;
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
@@ -1997,6 +2107,7 @@
 
     listening = true;
     $('mic').classList.add('on');
+    $('mic').setAttribute('aria-label','Stop listening');
     $('mic-label').textContent = 'Stop';
     $('micIco').outerHTML = SVG_STOP.replace('<svg ', '<svg id="micIco" ');
     requestWakeLock();
@@ -2010,13 +2121,18 @@
 
   function stopMic() {
     listening = false;
+    clearTimeout(switchTimeout);
+    hearing(false);
+    pendingSpeech = [];
     clearTimeout(restartTimer);
     if (rec) {
+      rec.onspeechstart = rec.onspeechend = null;
       rec.onstart = rec.onresult = rec.onerror = rec.onend = null;
       try { rec.stop(); } catch {}
       rec = null;
     }
     $('mic').classList.remove('on');
+    $('mic').setAttribute('aria-label','Start listening');
     $('mic-label').textContent = 'Listen';
     const ico = $('micIco');
     if (ico) ico.outerHTML = SVG_MIC.replace('<svg ', '<svg id="micIco" ');
@@ -2177,6 +2293,12 @@
     prefs.rotateScreen = e.target.checked;
     persistPrefs();
     requestAnimationFrame(() => scrollToPos(pos, false));
+  };
+  $('optAdLib').onchange = e => {
+    prefs.adLib = e.target.checked;
+    pendingSpeech = [];
+    persistPrefs();
+    if (listening) setStatus('Listening…', 'live');
   };
   $('optNotes').onchange = e => {
     const offset = Number(spans[pos]?.dataset.offset ?? currentText.length);
