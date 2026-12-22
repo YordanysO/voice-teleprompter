@@ -304,6 +304,29 @@
     padding:14px 16px;background:var(--surface);border:1px dashed var(--border);border-radius:12px;
   }
 
+  @media(max-width:540px){
+    .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .toolbar :is(.btn,button){padding:0 6px}
+  }
+  #readingEstimate,.lib-labels{font-size:13px;color:var(--accent);margin-top:6px}
+  #readingEstimate:empty,#libraryMsg:empty,.lib-labels:empty{display:none}
+  #filters{display:grid;gap:8px;margin-bottom:12px}
+  .lib-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+  .lib-row .field{flex:1;min-width:0;padding:10px 8px;min-height:44px}
+  .lib-row select{width:0;text-overflow:ellipsis}
+  #filters button[aria-pressed=true],.fav[aria-pressed=true]{color:#bd8300;background:color-mix(in srgb,#ffc130 16%,transparent)}
+  #libraryTools{margin-top:12px;justify-content:center}
+  #libraryTools button,#resetFilters{font-size:14px;padding:0 10px}
+  .lib-item{flex-wrap:wrap;gap:6px;padding:9px}
+  .lib-item .lib-main{width:0;text-align:left;display:block;background:transparent;border:0;color:var(--text)}
+  .lib-labels,.lib-meta{overflow-wrap:anywhere;white-space:normal;line-height:1.35;font-weight:400}
+  .lib-details{width:100%;border-top:1px solid var(--border);padding-top:10px;display:grid;gap:8px}
+  .lib-details label{font-size:13px;color:var(--muted)}
+  .lib-details input{margin-top:4px}
+  .lib-details button{padding:0 9px;font-size:14px}
+  .lib-details .icon{padding:0}
+  .lib-details .lib-actions{flex-wrap:wrap;justify-content:space-between}
+  .fav,.more,#favoritesOnly{font-size:21px}
   /* Prompter */
   #prompter{min-height:100dvh;position:relative;background:var(--prompter-bg);color:var(--prompter-fg)}
   #bar{
@@ -664,6 +687,12 @@
         <span>Upload</span>
         <input id="file" type="file" accept=".txt,.md,.docx,.html,.htm" hidden>
       </label>
+      <button id="pasteBtn" type="button">
+        <svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 12h8M8 16h5"/>
+        </svg>
+        <span>Paste</span>
+      </button>
       <button id="shareCurrent" type="button">
         <svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/>
@@ -713,6 +742,7 @@
       </div>
     </div>
     <div id="paste" class="field" contenteditable="true" role="textbox" aria-label="Script" aria-multiline="true" data-placeholder="Paste script here…"></div>
+    <div id="readingEstimate"></div>
     <div id="setupMsg" class="msg"></div>
 
     <div class="cta-row">
@@ -738,7 +768,25 @@
         </h2>
         <span id="libCount" style="font-size:12px;color:var(--muted)"></span>
       </div>
+      <div id="filters" hidden>
+        <div class="lib-row">
+          <input type="search" class="field" id="libSearch" aria-label="Search scripts" placeholder="Search scripts">
+          <button id="favoritesOnly" class="icon" aria-label="Favorites only" title="Favorites only" aria-pressed="false">★</button>
+        </div>
+        <div class="lib-row">
+          <select class="field" id="folderFilter" aria-label="Filter by folder"></select>
+          <select class="field" id="categoryFilter" aria-label="Filter by category"></select>
+          <button id="resetFilters" class="icon ghost" aria-label="Reset filters" hidden>✕</button>
+        </div>
+      </div>
+      <datalist id="folderFilterList"></datalist><datalist id="categoryFilterList"></datalist>
       <div id="libList" class="lib-list"></div>
+      <div id="libraryTools" class="lib-row">
+        <button id="backup">Back up all</button>
+        <button id="restore">Restore</button>
+        <input id="restoreFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <div class="msg" id="libraryMsg" role="status"></div>
     </section>
   </div>
 </div>
@@ -1201,6 +1249,7 @@
   }
 
   function updateLangBadge() {
+    updateEstimate();
     const el = $('langBadgeText');
     if (prefs.lang === 'auto') {
       const sample = $('paste').innerText.trim();
@@ -1374,10 +1423,12 @@
     const cleanText = (text || '').trim();
     if (!cleanText) return null;
     const wordCount = countWords(cleanText);
+    const original = getActiveScript();
     const item = {
       id: existingId || genId(),
       title: (title || '').trim() || deriveTitle(cleanText),
-      marks: editedMarks(library.find(s => s.id === existingId), cleanText),
+      folder:original?.folder || '', categories:original?.categories || [], favorite:!!original?.favorite,
+      marks: editedMarks(original, cleanText),
       text: cleanText, formats, wordCount, skipNotes: prefs.skipNotes,
       pos: Math.min(wordPos, wordCount),
       updatedAt: Date.now()
@@ -1420,10 +1471,163 @@
   const SVG_PLAY = '<svg class="ico sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
   const SVG_PAUSE = '<svg class="ico sm" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
 
+  function readingTime(count) {
+    const seconds = Math.ceil(count * 60 / prefs.wpm);
+    const mins = Math.floor(seconds / 60);
+    return [mins && mins + 'm', seconds % 60 && seconds % 60 + 's'].filter(Boolean).join(' ') || '0s';
+  }
+  function updateEstimate() {
+    const count = countWords(readDocument(pasteEl).text);
+    $('readingEstimate').textContent = count ? count + (count === 1 ? ' word' : ' words') +
+      ' · ~' + readingTime(count) + ' at ' + prefs.wpm + ' WPM' : '';
+  }
+
+  const fold = s => s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  function optionsFor(id, label, values) {
+    const select = $(id), old = select.value;
+    const names = [...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b));
+    select.replaceChildren(new Option(label,''), ...names.map(name => new Option(name,name)));
+    select.value = names.includes(old) ? old : '';
+    $(id + 'List').replaceChildren(...names.map(name => new Option(name,name)));
+  }
+
+  function resetFilters() {
+    $('libSearch').value = $('folderFilter').value = $('categoryFilter').value = '';
+    $('favoritesOnly').setAttribute('aria-pressed','false');
+  }
+  function matchingScripts() {
+    optionsFor('folderFilter','All folders',library.map(s => s.folder));
+    optionsFor('categoryFilter','All categories',library.flatMap(s => s.categories || []));
+    const query = fold($('libSearch').value.trim());
+    const folder = $('folderFilter').value;
+    const category = $('categoryFilter').value;
+    const starred = $('favoritesOnly').getAttribute('aria-pressed') === 'true';
+    $('filters').hidden = !library.length;
+    $('backup').disabled = !library.length;
+    $('resetFilters').hidden = !(query || folder || category || starred);
+    return library.filter(item => (!folder || item.folder === folder) &&
+      (!category || item.categories?.includes(category)) && (!starred || item.favorite) &&
+      (!query || [item.title,item.folder,...(item.categories || []),item.text].some(v => v && fold(v).includes(query))));
+  }
+  function changeScript(item, patch) {
+    if (commitLibrary(library.map(s => s === item ? {...s,...patch} : s))) renderLibrary();
+  }
+
+  $('libSearch').oninput = renderLibrary;
+  $('folderFilter').onchange = $('categoryFilter').onchange = renderLibrary;
+  $('favoritesOnly').onclick = e => {
+    const b = e.currentTarget;
+    b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+    renderLibrary();
+  };
+  $('resetFilters').onclick = () => { resetFilters(); renderLibrary(); };
+
+  function libraryMessage(msg, error = false) {
+    $('libraryMsg').textContent = msg;
+    $('libraryMsg').classList.toggle('err',error);
+  }
+  $('backup').onclick = () => {
+    const blob = new Blob([JSON.stringify({app:'Voice Teleprompter', version:1, scripts:library})],
+      {type:'application/json'});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'Teleprompter-' + new Date().toISOString().slice(0,10) + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    libraryMessage('Backup requested · ' + library.length + ' saved scripts');
+  };
+  $('restore').onclick = () => $('restoreFile').click();
+
+  // Accept only the fields used by the library. Validate every range before
+  // the first write, since the formatting renderer relies on ordered offsets.
+  function backupItem(s) {
+    const check = ok => { if (!ok) throw new Error('Invalid script'); };
+    const string = value => typeof value === 'string';
+    check(s && string(s.id) && s.id && string(s.title) && string(s.text) && s.text.trim());
+    const offset = n => Number.isSafeInteger(n) && n >= 0 && n <= s.text.length;
+    check(offset(s.pos) && Number.isFinite(s.updatedAt));
+    const {folder='', categories=[], favorite=false, marks=[], formats=[], skipNotes=false} = s;
+    check(string(folder) && Array.isArray(categories) && categories.every(string) &&
+      typeof favorite === 'boolean' && typeof skipNotes === 'boolean');
+    check(Array.isArray(marks) && Array.isArray(formats));
+    let last = 0;
+    const runs = formats.map(f => {
+      check(offset(f.start) && offset(f.end) && f.start >= last && f.end > f.start);
+      last = f.end;
+      const run = {start:f.start, end:f.end};
+      for (const key of ['bold','italic','underline']) {
+        if (key in f) { check(typeof f[key] === 'boolean'); run[key] = f[key]; }
+      }
+      if (f.color) {
+        check(string(f.color) && CSS.supports('color',f.color));
+        run.color = f.color;
+      }
+      return run;
+    });
+    const bookmarks = marks.map(m => {
+      check(offset(m.offset) && string(m.name));
+      return {offset:m.offset, name:m.name};
+    });
+    return {id:s.id, title:s.title, text:s.text, folder, categories, favorite,
+      marks:bookmarks, formats:runs, pos:s.pos, updatedAt:s.updatedAt, skipNotes,
+      wordCount:countWords(s.text)};
+  }
+
+  function mergeBackup(data) {
+    if (data?.app !== 'Voice Teleprompter' || data.version !== 1 || !Array.isArray(data.scripts))
+      throw new Error('Invalid backup');
+    const incoming = data.scripts.map(backupItem);
+    alignLibraryPositions(incoming);
+    const additions = [];
+    const ids = new Set(library.map(s => s.id));
+    const signature = s => {
+      const {id,updatedAt,...content} = backupItem(s);
+      return JSON.stringify(content);
+    };
+    // Preserve intentional identical copies while making repeated restores idempotent.
+    const seen = new Map();
+    for (const existing of library) {
+      const key = signature(existing);
+      seen.set(key, (seen.get(key) || 0) + 1);
+    }
+    for (const item of incoming) {
+      const key = signature(item);
+      if (seen.get(key)) {
+        seen.set(key, seen.get(key) - 1);
+        continue;
+      }
+      if (ids.has(item.id)) item.id = genId();
+      ids.add(item.id);
+      additions.push(item);
+    }
+    return additions;
+  }
+  $('restoreFile').onchange = async e => {
+    const input = e.target, file = input.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 32 * 1024 * 1024) throw new Error('Too large');
+      const additions = mergeBackup(JSON.parse(await file.text()));
+      if (!additions.length) return libraryMessage('No new scripts to restore.');
+      if (!confirm('Add ' + additions.length + ' scripts? Existing scripts will be kept.')) return;
+      if (!commitLibrary([...library, ...additions])) {
+        return libraryMessage('Not enough storage. Nothing was restored.', true);
+      }
+      resetFilters();
+      renderLibrary();
+      libraryMessage('Restored ' + additions.length + (additions.length === 1 ? ' script.' : ' scripts.'));
+    } catch {
+      libraryMessage('Could not read this backup. Choose a Teleprompter JSON file.', true);
+    } finally { input.value = ''; }
+  };
+
   function renderLibrary() {
+    const visible = matchingScripts();
     const list = $('libList');
     list.textContent = '';
-    $('libCount').textContent = library.length ? `${library.length} saved` : '';
+    $('libCount').textContent = library.length ? (visible.length === library.length ? `${library.length} saved` : `${visible.length} of ${library.length}`) : '';
     const active = getActiveScript();
     $('resumeBtn').hidden = !active;
     if (active) {
@@ -1431,22 +1635,25 @@
       $('resumeText').textContent = `Resume (${pct}%)`;
     }
 
-    if (!library.length) {
+    if (!visible.length) {
       const e = document.createElement('div');
       e.className = 'empty';
-      e.innerHTML = SVG_DOC + '<span>No saved scripts</span>';
+      e.innerHTML = SVG_DOC + (library.length ? '<span>No matches</span>' : '<span>No saved scripts</span>');
       list.append(e);
       return;
     }
-    for (const item of library) {
+    for (const item of visible) {
       const row = document.createElement('div');
       row.className = 'lib-item' + (item.id === activeId ? ' active' : '');
 
-      const ico = document.createElement('div');
-      ico.className = 'lib-icon';
-      ico.innerHTML = SVG_DOC;
+      const ico = document.createElement('button');
+      ico.className = 'icon ghost fav';
+      ico.textContent = item.favorite ? '★' : '☆';
+      ico.setAttribute('aria-label', 'Favorite ' + item.title);
+      ico.setAttribute('aria-pressed', String(!!item.favorite));
+      ico.onclick = () => changeScript(item, {favorite:!item.favorite});
 
-      const main = document.createElement('div');
+      const main = document.createElement('button');
       main.className = 'lib-main';
       main.onclick = () => openScript(item);
 
@@ -1459,9 +1666,12 @@
       const detShort = det.startsWith('es') ? 'ES' : det.startsWith('fr') ? 'FR' : det.startsWith('pt') ? 'PT' : 'EN';
       const meta = document.createElement('div');
       meta.className = 'lib-meta';
-      meta.textContent = `${item.wordCount} words · ${detShort} · ${pct}% · ${new Date(item.updatedAt).toLocaleDateString()}`;
+      meta.textContent = `${item.wordCount} words · ~${readingTime(item.wordCount)} · ${detShort} · ${pct}%`;
 
-      main.append(t, meta);
+      const labels = document.createElement('div');
+      labels.className = 'lib-labels';
+      labels.textContent = [item.folder,...(item.categories || [])].filter(Boolean).join(' · ');
+      main.append(t, meta, labels);
 
       const actions = document.createElement('div');
       actions.className = 'lib-actions';
@@ -1507,8 +1717,51 @@
         renderLibrary();
       };
 
-      actions.append(edit, share, del);
-      row.append(ico, main, actions);
+      const more = document.createElement('button');
+      more.className = 'icon ghost more';
+      more.textContent = '⋯';
+      more.setAttribute('aria-label','Manage ' + item.title);
+      more.setAttribute('aria-expanded','false');
+      const panel = document.createElement('form');
+      panel.className = 'lib-details';
+      panel.hidden = true;
+      more.onclick = () => {
+        panel.hidden = !panel.hidden;
+        more.setAttribute('aria-expanded',String(!panel.hidden));
+      };
+      panel.innerHTML = '<label>Folder<input class="field" name="folder" aria-label="Folder" list="folderFilterList" placeholder="New or existing folder"></label>' +
+        '<label>Categories<input class="field" name="categories" aria-label="Categories" list="categoryFilterList" placeholder="Separate with commas"></label>';
+      const fields = panel.elements;
+      fields.folder.value = item.folder || '';
+      fields.categories.value = (item.categories || []).join(', ');
+      panel.onsubmit = e => {
+        e.preventDefault();
+        const categories = [...new Set(fields.categories.value.split(',').map(v => v.trim()).filter(Boolean))];
+        changeScript(item,{folder:fields.folder.value.trim(),categories});
+      };
+      const apply = document.createElement('button');
+      apply.className = 'primary organize';
+      apply.textContent = 'Apply';
+      const duplicate = document.createElement('button');
+      duplicate.className = 'duplicate';
+      duplicate.textContent = 'Duplicate';
+      duplicate.onclick = () => {
+        let title = item.title + ' (copy)', n = 2;
+        while (library.some(s => s.title === title)) title = item.title + ' (copy ' + n++ + ')';
+        const copy = {...item, title, id:genId(), favorite:false, pos:0, updatedAt:Date.now()};
+        if (commitLibrary([copy,...library])) {
+          resetFilters();
+          renderLibrary();
+          libraryMessage('Created “' + title + '”.');
+        }
+      };
+      for (const btn of [edit,share,del,duplicate]) {
+        btn.type = 'button';
+        if (btn.title) btn.setAttribute('aria-label',btn.title);
+      }
+      actions.append(apply,duplicate,edit,share,del);
+      panel.append(actions);
+      row.append(ico, main, more, panel);
       list.append(row);
     }
   }
@@ -1769,8 +2022,8 @@
 
   // Older libraries counted parenthetical text. Anchor progress to the same
   // source word before switching between spoken and silent notes.
-  function alignLibraryPositions() {
-    for (const item of library) {
+  function alignLibraryPositions(items = library) {
+    for (const item of items) {
       const before = item.skipNotes ?? false;
       if (before !== prefs.skipNotes && item.text.includes('(')) {
         let index = 0, offset = item.text.length;
@@ -2005,6 +2258,7 @@
     closeSheet();
     $('prompter').hidden = true;
     $('setup').hidden = false;
+    updateLangBadge();
     document.body.classList.remove('in-prompter');
     renderLibrary();
   }
@@ -2563,14 +2817,59 @@
     syncToolbar();
     updateLangBadge();
   };
+  function pasteContent(html, plain) {
+    const doc = html && fromHTML(html, false);
+    const text = plain || doc?.text;
+    if (!text) {
+      setSetupMsg('No text on the clipboard.');
+      return;
+    }
+    if (doc?.text && doc.formats.length) insertDocument(doc);
+    else if (!document.execCommand('insertText', false, text)) insertDocument({text});
+    setSetupMsg('');
+    syncToolbar();
+    updateLangBadge();
+  }
+  $('pasteBtn').onmousedown = e => e.preventDefault();
+  $('pasteBtn').onclick = async () => {
+    const range = editorRange?.cloneRange();
+    const restoreCursor = () => {
+      pasteEl.focus({preventScroll:true});
+      const selection = window.getSelection();
+      if (range && pasteEl.contains(range.commonAncestorContainer)) {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      } else {
+        selection.selectAllChildren(pasteEl);
+        selection.collapseToEnd();
+      }
+    };
+    $('pasteBtn').disabled = true;
+    try {
+      let html = '', plain = '';
+      if (navigator.clipboard?.read) {
+        const items = await navigator.clipboard.read();
+        const item = items.find(i => i.types.includes('text/html') || i.types.includes('text/plain'));
+        if (item?.types.includes('text/html')) {
+          try { html = await (await item.getType('text/html')).text(); } catch {}
+        }
+        if (item?.types.includes('text/plain')) plain = await (await item.getType('text/plain')).text();
+      } else {
+        plain = await navigator.clipboard.readText();
+      }
+      if ($('setup').hidden) return;
+      restoreCursor();
+      pasteContent(html, plain);
+    } catch {
+      restoreCursor();
+      setSetupMsg('Use Paste in the editor menu or press ⌘V / Ctrl+V.', true);
+    } finally { $('pasteBtn').disabled = false; }
+  };
   pasteEl.addEventListener('paste', e => {
     const data = e.clipboardData;
     if (!data) return;
     e.preventDefault();
-    const html = data.getData('text/html');
-    const doc = html && fromHTML(html, false);
-    if (doc?.text && doc.formats.length) insertDocument(doc);
-    else document.execCommand('insertText', false, data.getData('text/plain') || doc?.text || '');
+    pasteContent(data.getData('text/html'), data.getData('text/plain'));
   });
   pasteEl.addEventListener('input', updateLangBadge);
   pasteEl.addEventListener('dragover', e => { e.preventDefault(); pasteEl.classList.add('drag'); });
